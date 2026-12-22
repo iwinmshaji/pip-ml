@@ -50,10 +50,11 @@ const MOODS = {
 }
 const EVEN = { key: 1, rate: 1.1, pitch: 1.45, pace: 1.04 }
 
-export const createSound = (Context = window.AudioContext) => {
+export const createSound = (Context = window.AudioContext, onWake = () => {}) => {
   let ctx, master, voice, meter, samples, noise
   let muted = false
   let mood = 'grape', tone = EVEN
+  let waking = null, awake = false
   let source = null, finish = null, faking = false, turn = 0
 
   const unlock = () => {
@@ -72,7 +73,13 @@ export const createSound = (Context = window.AudioContext) => {
       const data = noise.getChannelData(0)
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
     }
-    if (ctx.state === 'suspended') ctx.resume().catch(() => {})
+    if (ready()) return woke()
+    waking = ctx.resume().then(woke, () => {})
+  }
+  const woke = () => {
+    if (awake || !ready()) return
+    awake = true
+    onWake()
   }
   const ready = () => ctx?.state === 'running'
 
@@ -225,6 +232,8 @@ export const createSound = (Context = window.AudioContext) => {
     quiet()
     const mine = turn
     const reading = Math.min(12, 1.2 + text.length * 0.055)
+    if (!muted && !ready()) await Promise.race([waking, new Promise(done => setTimeout(done, 500))])
+    if (mine !== turn) return
     if (muted || !ready()) {
       onStart()
       return pretend(reading)
@@ -308,6 +317,7 @@ export const createSound = (Context = window.AudioContext) => {
   }
 
   return {
+    ready,
     engine,
     whoosh: () => { if (!ready()) return; hiss(ctx.currentTime, 0.6, 0.22, 'bandpass', 1400); blip(900, 240, 0.5, 0.08, 'sawtooth') },
     boom(size = 1) {

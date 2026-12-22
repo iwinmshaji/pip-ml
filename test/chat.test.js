@@ -52,7 +52,7 @@ test('hair colour changes the persona, unknown moods do not', async t => {
   assert.deepEqual(acts, ['angry', 'cuddle', 'happy'])
   assert.ok(systems.every(system => system.includes('Your dad is Iwin')))
   assert.match(systems[0], /RED/)
-  assert.match(systems[1], /Papa/)
+  assert.match(systems[1], /PINK.*Never call the visitor "Papa"/)
   assert.doesNotMatch(systems[2], /undefined|RED|PINK/)
 })
 

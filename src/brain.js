@@ -15,7 +15,7 @@ const spring = (k, d, v = 0) => ({
 const GRAVITY = 5200
 const STEP = 1 / 120
 const GRIP = 864
-const LONELY_AFTER = 180
+const LONELY_AFTER = 240
 const FIRST_RIDE = 18
 const RIDE_EVERY = 60
 const RIDES = ['bike', 'car', 'plane']
@@ -464,7 +464,7 @@ export const createBrain = ({ calm = false, sound, emit = () => {}, ledge = () =
       shut = 1
       grin = 0
       arms([10, 22, 0], [-10, 22, 0])
-      for (let i = 0; i < 20; i++) {
+      for (let i = 0; i < 9; i++) {
         if (i % 2 === 0) sound.say('snore')
         emit('zzz')
         yield 1.7
@@ -474,6 +474,12 @@ export const createBrain = ({ calm = false, sound, emit = () => {}, ledge = () =
       yield* acts.stretch()
       lastSeen = time
       yield* acts.look()
+    },
+    *missed() {
+      emit('crying')
+      yield* weep(4)
+      rest()
+      yield* acts.reunite()
     },
     *reunite() {
       s.tall.v = 1.13
@@ -638,8 +644,8 @@ export const createBrain = ({ calm = false, sound, emit = () => {}, ledge = () =
     if (!calm && !opened) {
       opened = true
       play('climb')
-    } else if (!calm && time > nextRide) play('ride')
-    else if (!calm && time - lastSeen > LONELY_AFTER) play('lonely')
+    } else if (!calm && time - lastSeen > LONELY_AFTER) play('lonely')
+    else if (!calm && time > nextRide) play('ride')
     else play((calm ? quiet : bags.get(mood.idle))())
   }
 
@@ -722,7 +728,7 @@ export const createBrain = ({ calm = false, sound, emit = () => {}, ledge = () =
     blink += (target - blink) * Math.min(1, dt * (target ? 34 : 20))
   }
 
-  const FIXED = new Set(['think', 'lonely', 'shy', 'sad', 'cry', 'climb', 'tumble', 'huff', 'dangle', 'bazooka', 'ride'])
+  const FIXED = new Set(['think', 'lonely', 'missed', 'shy', 'sad', 'cry', 'climb', 'tumble', 'huff', 'dangle', 'bazooka', 'ride'])
   let grinNow = 0
   const update = (elapsed, level) => {
     const dt = Math.min(elapsed, 0.05)

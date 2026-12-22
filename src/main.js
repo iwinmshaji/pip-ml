@@ -1,7 +1,7 @@
 import '@fontsource-variable/baloo-2'
 import './style.css'
 import atlas from './pip-atlas.webp'
-import { EXCUSES, FORTUNES, REACTIONS } from '../shared/lines.js'
+import { EXCUSES, FORTUNES, GREETINGS, REACTIONS } from '../shared/lines.js'
 import { BAZOOKA, PROPS, ROCKET } from './props.js'
 import { bag } from './bag.js'
 import { createBrain } from './brain.js'
@@ -27,7 +27,7 @@ const mic = $('#mic')
 $('#year').textContent = new Date().getFullYear()
 if (calm || navigator.connection?.saveData) $('#bg').pause()
 
-const sound = createSound()
+const sound = createSound(undefined, () => greet())
 const title = $('h1')
 title.setAttribute('aria-label', title.textContent)
 title.innerHTML = title.textContent.split(' ').map(word =>
@@ -157,11 +157,11 @@ const events = {
   threat: () => show('Climb it? Oh, I have a BETTER idea.', 1700),
   fire,
   gloat: () => show('HA! Climb THAT! It stays down until you change my hair!', 4200),
-  leave: () => show(line('Wait here. I found something!', 'Move it. I\'m going for a drive.', 'Papa, wait! I have a surprise!'), 1500),
+  leave: () => show(line('Wait here. I found something!', 'Move it. I\'m going for a drive.', 'Wait here! I have a surprise!'), 1500),
   ride: kind => show({
-    bike: line('Vroom vroom! Look, no brakes!', 'OUT OF MY WAY!', 'Papa, look, I have a bike!'),
-    car: line('Beep beep! I passed my test! Probably!', 'BEEP! MOVE IT, TITLE!', 'Papa, I\'m driving!'),
-    plane: line('This is your captain speaking. Wheee!', 'Prepare for impact, title!', 'Papa! I\'m flying!'),
+    bike: line('Vroom vroom! Look, no brakes!', 'OUT OF MY WAY!', 'Look, look, I have a bike!'),
+    car: line('Beep beep! I passed my test! Probably!', 'BEEP! MOVE IT, TITLE!', 'Teehee, I\'m driving!'),
+    plane: line('This is your captain speaking. Wheee!', 'Prepare for impact, title!', 'Yaaay! I\'m flying!'),
   }[kind], 2600),
   wreck: () => {
     const [x, y] = spot(420, 760)
@@ -174,32 +174,32 @@ const events = {
   zzz: () => spark('zzz', ...spot(900, 330), { dx: 70, dy: -150, ms: 2600, text: 'z' }),
   heart: () => heart(...spot(660, 300), 6),
   grip: () => nudge(0.7, 200),
-  top: () => { nudge(1.4, 420); show(line('I made it! Look how high I am!', 'HA! I own this title now!', 'Papa, look! I climbed so high!'), 2600) },
-  wobble: () => { nudge(-1.6, 700); show(line('Wait… wait… whoa!', 'Who made this so SLIPPERY?!', 'Papa! Papa, catch me!'), 1600) },
+  top: () => { nudge(1.4, 420); show(line('I made it! Look how high I am!', 'HA! I own this title now!', 'Look at me! I climbed so high!'), 2600) },
+  wobble: () => { nudge(-1.6, 700); show(line('Wait… wait… whoa!', 'Who made this so SLIPPERY?!', 'Eek! Catch me, catch me!'), 1600) },
   crash: () => {
     for (let i = 0; i < 5; i++) spark('star', ...spot(668 + i * 90 - 180, 900), { dx: (i - 2) * 46, dy: -90 - Math.random() * 60, ms: 900 })
-    show(line('Ouch… I meant to do that.', 'WHAT are you laughing at?!', 'Owie… papa, kiss it better?'), 3200)
+    show(line('Ouch… I meant to do that.', 'WHAT are you laughing at?!', 'Owie… can I have a bandage?'), 3200)
   },
-  lonely: () => show(line('Hello…? Are you still there?', 'Oh, so now you\'re ignoring me? FINE.', 'Papa…? Where did you go?'), 4200),
-  crying: () => show(line('You forgot about me…', 'I\'m not crying! YOU\'RE crying!', 'Papa left me… waaah!'), 8500),
+  lonely: () => show(line('Hello…? Are you still there?', 'Oh, so now you\'re ignoring me? FINE.', 'Hey…? Where did you go?'), 4200),
+  crying: () => show(line('You forgot about me…', 'I\'m not crying! YOU\'RE crying!', 'You left me all alone… waaah!'), 8500),
   tired: () => show('So… sleepy…', 2200),
-  awake: () => show(line('Mmh… good morning.', 'Ugh. What time is it?', 'I had a dream about you, papa.'), 3500),
-  back: () => show(line('You came back!', 'Oh, NOW you show up?!', 'Papa! You came back!'), 3500),
+  awake: () => show(line('Mmh… good morning.', 'Ugh. What time is it?', 'I dreamed that papa Iwin hugged me.'), 3500),
+  back: () => show(line('You came back!', 'Oh, NOW you show up?!', 'Yay! You came back!'), 3500),
 }
 const brain = createBrain({ calm, sound, ledge, emit: (name, detail) => events[name]?.(detail) })
-addEventListener('pointerdown', sound.unlock, { capture: true })
-addEventListener('keydown', sound.unlock, { capture: true })
+let wasSilent = false
+for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => { wasSilent = !sound.ready() }, { capture: true })
+for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(type, sound.unlock, { capture: true })
 
 const mute = $('#mute')
 const setMuted = value => {
   sound.mute(value)
   mute.setAttribute('aria-pressed', String(value))
   $('span', mute).textContent = value ? 'Sound off' : 'Sound on'
-  store.set('pip:muted', value)
 }
-setMuted(store.get('pip:muted', false))
 mute.addEventListener('click', () => {
   const value = mute.getAttribute('aria-pressed') !== 'true'
+  if (value && wasSilent) return
   if (value) sound.quiet()
   setMuted(value)
   if (!value) sound.say('hello')
@@ -319,7 +319,8 @@ createPuppet($('#stage'), atlas).then(puppet => {
   run(puppet)
   scene.classList.add('awake')
   brain.play(location.hash === '#ride' ? 'ride' : 'wave')
-  show(line('Hi! I\'m Pip. Say something to me!', 'Oh great. It\'s YOU.', 'Papa! You\'re here!'), 6000)
+  show(line('Hi! I\'m Pip. Tap anywhere to hear me!', 'Oh great. It\'s YOU. Tap if you dare to hear me.', 'Yay! You\'re here! Tap anywhere to hear me!'), 6000)
+  sound.unlock()
 }).catch(error => {
   console.error(error)
   scene.classList.add('flat')
@@ -328,8 +329,10 @@ createPuppet($('#stage'), atlas).then(puppet => {
   seat(pose = { x: 0, y: 0, z: 1 })
 })
 
+let cursor = [0, 0]
 addEventListener('pointermove', ({ clientX, clientY, pointerType }) => {
-  if (pointerType === 'touch') return
+  if (pointerType === 'touch' || Math.hypot(clientX - cursor[0], clientY - cursor[1]) < 4) return
+  cursor = [clientX, clientY]
   const box = button.getBoundingClientRect()
   brain.watch((clientX - box.left - box.width / 2) / (innerWidth * 0.32), (clientY - box.top - box.height * 0.4) / (innerHeight * 0.4))
 }, { passive: true })
@@ -338,7 +341,7 @@ for (const type of ['pointerdown', 'keydown', 'wheel', 'touchmove']) addEventLis
 let leftAt = 0
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) leftAt = performance.now()
-  else if (leftAt && performance.now() - leftAt > 180_000 && !busy) brain.play('lonely')
+  else if (leftAt && performance.now() - leftAt > 240_000 && !busy) brain.play('missed')
 })
 
 let pets = store.get('pip:pets', 0)
@@ -348,7 +351,7 @@ tally()
 
 let busy = false
 const GRUMBLES = bag(['Hands OFF the fluff!', 'Did I say you could touch me?!', 'Do that again. I dare you.', 'I bite, you know.', 'Go pet a cactus!'])
-const COOS = bag(['Hehe, papa!', 'More pets, papa, more!', 'Papa has warm hands.', 'I love you, papa!'])
+const COOS = bag(['Hehe, that tickles!', 'More pets, more, more!', 'Your hands are so warm.', 'You\'re my favourite person!'])
 const pet = (x, y) => {
   pets++
   store.set('pip:pets', pets)
@@ -386,7 +389,7 @@ button.addEventListener('pointermove', event => {
   button.classList.add('lifted')
   brain.grab(...toWorld(event))
   sound.say(sweet() ? 'whee' : angry() ? 'grr' : 'oh')
-  if (!busy) show(line('Waaah! I\'m flying!', 'PUT. ME. DOWN!', 'Wheee! Higher, papa!'), 2600)
+  if (!busy) show(line('Waaah! I\'m flying!', 'PUT. ME. DOWN!', 'Wheee! Higher, higher!'), 2600)
 })
 const release = () => {
   if (press && dragged) {
@@ -440,6 +443,12 @@ const interrupt = () => {
   busy = false
   sound.quiet()
   brain.talk(false)
+}
+
+const greet = () => {
+  if (busy || press) return
+  sound.say('hello')
+  perform(GREETINGS[mood()], 'wave')
 }
 
 const ask = async text => {
@@ -529,14 +538,14 @@ $('.asks').addEventListener('click', ({ target }) => {
     interrupt()
     if (act === 'climb' && fallen) {
       brain.play('huff')
-      return show(line('Climb what? The title is in pieces!', 'Climb WHAT? I blew it up, remember?', 'Papa, it\'s broken…'), 3200)
+      return show(line('Climb what? The title is in pieces!', 'Climb WHAT? I blew it up, remember?', 'Aww, it\'s broken…'), 3200)
     }
     if (act === 'climb' && angry()) {
       brain.play('bazooka')
       return bubble.classList.remove('on')
     }
     brain.play(act)
-    show(act === 'dance' ? line('Watch this!', 'One dance. ONE. Then leave me alone.', 'Papa, watch me!') : line('I bet I can climb that!', 'Move. I\'m climbing it.', 'Papa, watch me climb!'), 2600)
+    show(act === 'dance' ? line('Watch this!', 'One dance. ONE. Then leave me alone.', 'Watch me, watch me!') : line('I bet I can climb that!', 'Move. I\'m climbing it.', 'Watch me climb, okay?'), 2600)
   }
 })
 

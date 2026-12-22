@@ -37,19 +37,22 @@ test('being asked something mid-climb brings her safely down', () => {
   assert.equal(run(6).y, 0)
 })
 
-test('three quiet minutes make her cry, sleep and wake up', () => {
+test('four quiet minutes make her cry, sleep and wake up', () => {
   const { events, run } = setup()
-  run(175)
+  run(235)
   assert.ok(!events.includes('lonely'))
   run(120, () => events.includes('awake'))
   const story = events.filter(name => ['lonely', 'crying', 'tired', 'awake'].includes(name))
   assert.deepEqual(story, ['lonely', 'crying', 'tired', 'awake'])
   assert.ok(events.includes('tear') && events.includes('zzz'))
+  events.length = 0
+  run(90)
+  assert.ok(events.some(name => name.startsWith('wreck')) && events.includes('top'))
 })
 
 test('coming back early cheers her up', () => {
   const { brain, events, run } = setup()
-  run(230, () => events.includes('crying'))
+  run(290, () => events.includes('crying'))
   brain.seen()
   run(1)
   assert.ok(events.includes('back'))
