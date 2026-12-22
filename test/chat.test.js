@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 console.warn = () => {}
-process.env.AI_KEYS = 'sk-ant-a,AIzaB'
+process.env.AI_KEYS = 'sk-ant-a,AIzaB,gsk_c'
 const { default: chat, cleanMessages, parseReply } = await import('../netlify/functions/chat.mjs')
 const { asWav, default: voice } = await import('../netlify/functions/voice.mjs')
 
@@ -81,4 +81,12 @@ test('only her fixed lines can be fetched and shared publicly', async t => {
   const get = text => voice(new Request(`https://pip.test/api/voice?${new URLSearchParams({ text, mood: 'grape' })}`))
   assert.match((await get('Water. Stretch. Then conquer.')).headers.get('netlify-cdn-cache-control'), /durable/)
   assert.equal((await get('something private')).status, 400)
+})
+
+test('Groq answers when Claude and Gemini are both out', async t => {
+  t.mock.method(globalThis, 'fetch', async url => new URL(url).host === 'api.groq.com'
+    ? Response.json({ choices: [{ message: { content: '[happy] Backup here!' } }] })
+    : new Response('', { status: 429 }))
+  const res = await call(chat, { messages: [{ role: 'user', content: 'hi' }] })
+  assert.deepEqual(await res.json(), { act: 'happy', say: 'Backup here!' })
 })

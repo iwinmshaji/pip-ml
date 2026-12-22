@@ -1,6 +1,7 @@
 const KINDS = [
   [/^sk-ant-/, 'claude'],
   [/^(AIza|AQ\.)/, 'gemini'],
+  [/^gsk_/, 'groq'],
   [/^sk-/, 'openai'],
 ]
 

@@ -104,7 +104,7 @@ const angry = () => mood() === 'red'
 const sweet = () => mood() === 'pink'
 const line = (normal, red, pink) => angry() ? red : sweet() ? pink : normal
 
-let pose = null
+let pose = { x: 0, y: 0, z: 1 }
 const spot = (ix, iy) => {
   const size = layout.scale * pose.z
   return [layout.home + pose.x * layout.scale + (ix - 668) * size, floor(pose.z) - pose.y * layout.scale + (iy - 1194) * size, size]
@@ -296,6 +296,7 @@ const run = puppet => {
   place(size)
   new ResizeObserver(() => place(size = puppet.resize())).observe(scene)
   const tick = now => {
+    frame = visible ? requestAnimationFrame(tick) : 0
     pose = brain.update((now - last) / 1000, sound.level())
     last = now
     pose.uniforms.root = [layout.home + pose.x * layout.scale, pose.y / pose.z, layout.scale * pose.z]
@@ -303,7 +304,6 @@ const run = puppet => {
     puppet.draw(pose, size)
     equip(pose)
     seat(pose)
-    frame = visible ? requestAnimationFrame(tick) : 0
   }
   frame = requestAnimationFrame(tick)
   new IntersectionObserver(([entry]) => {
@@ -512,7 +512,7 @@ if (Recognition) {
       field.value = ''
       if (heard.trim()) return ask(heard.trim().slice(0, 500))
       brain.play('curious')
-      show(problem === 'not-allowed' ? 'I need permission to use your microphone. You can type to me too!' : 'I didn\'t catch that. Try again?', 5000)
+      show(problem === 'service-not-allowed' ? 'This browser won\'t let me listen. Open me in Chrome, or type to me!' : problem === 'not-allowed' ? 'I need permission to use your microphone. You can type to me too!' : 'I didn\'t catch that. Try again?', 5000)
     }
     label(true)
     ears.start()

@@ -7,6 +7,7 @@ const keys = parseKeys('AIzaOne, sk-ant-two\nsk-three nonsense sk-three')
 
 test('keys are recognised by prefix, in order, without duplicates', () => {
   assert.deepEqual(keys.map(({ kind }) => kind), ['gemini', 'claude', 'openai'])
+  assert.equal(parseKeys('gsk_four')[0].kind, 'groq')
 })
 
 test('a limited key hands over to the next and the last wraps to the first', async () => {

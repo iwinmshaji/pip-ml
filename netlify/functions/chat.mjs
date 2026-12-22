@@ -43,6 +43,8 @@ const PROVIDERS = {
   },
   openai: openaiStyle('https://api.openai.com/v1/chat/completions',
     env('OPENAI_MODEL', 'gpt-6-luna'), { max_completion_tokens: 400, reasoning_effort: 'none' }),
+  groq: openaiStyle('https://api.groq.com/openai/v1/chat/completions',
+    env('GROQ_MODEL', 'openai/gpt-oss-120b'), { max_completion_tokens: 1000, reasoning_effort: 'low' }),
   gemini: openaiStyle('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
     env('GEMINI_MODEL', 'gemini-3.5-flash-lite'), { max_tokens: 1000, reasoning_effort: 'low' }),
 }
