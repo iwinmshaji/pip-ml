@@ -1,19 +1,33 @@
-import { ApiError, fail, keyRing, parseKeys, post, sameSite } from '../lib/keys.js'
+import { ApiError, fail, keyRing, parseKeys, post, sameSite, send } from '../lib/keys.js'
 import { CANNED } from '../../shared/lines.js'
 
-const MODELS = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts', 'gemini-3.1-flash-tts-preview']
+const GEMINI_MODELS = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts', 'gemini-3.1-flash-tts-preview']
 
 const TONES = {
-  grape: { voice: process.env.GEMINI_VOICE || 'Leda', style: 'sweet, bubbly and playful' },
-  ocean: { voice: 'Aoede', style: 'calm, dreamy and gentle' },
-  pink: { voice: 'Achernar', style: 'adorable, tender and excited' },
-  red: { voice: process.env.GEMINI_ANGRY_VOICE || 'Kore', style: 'furious, snappy and dramatic' },
+  grape: {
+    speechify: ['geffen_32', '+4%', '+10%'],
+    gemini: [process.env.GEMINI_VOICE || 'Leda', 'sweet, bubbly and playful'],
+    groq: ['autumn', 'cheerful'],
+  },
+  ocean: {
+    speechify: ['imogen_32', '-10%', '+4%'],
+    gemini: ['Aoede', 'calm, dreamy and gentle'],
+    groq: ['diana', 'calm'],
+  },
+  pink: {
+    speechify: ['geffen_32', '-4%', '+28%'],
+    gemini: ['Achernar', 'adorable, tender and excited'],
+    groq: ['hannah', 'excited'],
+  },
+  red: {
+    speechify: ['beatrice_32', '+12%', '+2%'],
+    gemini: [process.env.GEMINI_ANGRY_VOICE || 'Kore', 'furious, snappy and dramatic'],
+    groq: ['diana', 'angry'],
+  },
 }
 
 const SOUNDS = { giggle: 'giggle', cuddle: 'giggle', cry: 'sob', sad: 'sigh', sleepy: 'yawn', surprised: 'gasp', angry: 'grr' }
-
-const keys = parseKeys(process.env.AI_KEYS).filter(({ kind }) => kind === 'gemini')
-const rotate = keyRing(keys.flatMap(entry => MODELS.map(model => ({ ...entry, model, id: `${entry.key} ${model}` }))), { budget: 40_000 })
+const LANGUAGES = [[/[\u0D00-\u0D7F]/, 'ml-IN'], [/[\u0900-\u097F]/, 'hi-IN'], [/[\u0B80-\u0BFF]/, 'ta-IN'], [/[\u0C00-\u0C7F]/, 'te-IN'], [/[\u0C80-\u0CFF]/, 'kn-IN']]
 
 export const asWav = pcm => {
   if (pcm.toString('latin1', 0, 4) === 'RIFF') return pcm
@@ -33,37 +47,85 @@ export const asWav = pcm => {
   return Buffer.concat([head, pcm])
 }
 
-const speak = (text, mood, act) => async ({ key, model }) => {
-  const { voice, style } = Object.hasOwn(TONES, mood) ? TONES[mood] : TONES.grape
-  const sound = Object.hasOwn(SOUNDS, act) ? `<${SOUNDS[act]}> ` : ''
-  const content = model.includes('3.1')
-    ? { type: 'text', text: `Say this in a ${style} way: ${text}` }
-    : { type: 'text', text: sound + text, annotations: [{ type: 'speech_metadata', style }] }
-  const data = await post('https://generativelanguage.googleapis.com/v1beta/interactions', { 'x-goog-api-key': key }, {
-    model,
-    input: [{ type: 'user_input', content: [content] }],
-    response_format: { type: 'audio' },
-    generation_config: { speech_config: [{ voice }] },
-  }, 20_000)
-  const audio = data.steps?.flatMap(({ content }) => content ?? []).findLast(({ type, data }) => type === 'audio' && data)
-  if (!audio) throw new ApiError(502)
-  return { model, wav: asWav(Buffer.from(audio.data, 'base64')) }
+const pcmOf = wav => {
+  const at = wav.indexOf('data')
+  return at < 0 ? wav : wav.subarray(at + 8)
 }
+
+export const pieces = (text, limit) =>
+  text.match(/[^.!?…]+[.!?…]*\s*/g).flatMap(part => part.match(new RegExp(`.{1,${limit}}(?=\\s|$)|.{1,${limit}}`, 'gs')))
+    .reduce((list, part) => {
+      if (list.length && (list.at(-1) + part).length <= limit) list[list.length - 1] += part
+      else list.push(part)
+      return list
+    }, []).map(part => part.trim()).filter(Boolean)
+
+const ENGINES = {
+  async speechify({ key }, text, [voice, rate, pitch]) {
+    const safe = text.replace(/[&<>]/g, mark => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[mark])
+    const language = LANGUAGES.find(([letters]) => letters.test(text))?.[1]
+    const { audio_data: audio } = await post('https://api.speechify.ai/v1/audio/speech', { authorization: `Bearer ${key}` }, {
+      input: `<speak><prosody rate="${rate}" pitch="${pitch}">${safe}</prosody></speak>`,
+      voice_id: voice,
+      model: 'simba-3.5',
+      audio_format: 'wav',
+      ...language && { language },
+    }, 20_000)
+    if (!audio) throw new ApiError(502)
+    return Buffer.from(audio, 'base64')
+  },
+
+  async gemini({ key, model }, text, [voice, style], act) {
+    const sound = Object.hasOwn(SOUNDS, act) ? `<${SOUNDS[act]}> ` : ''
+    const content = model.includes('3.1')
+      ? { type: 'text', text: `Say this in a ${style} way: ${text}` }
+      : { type: 'text', text: sound + text, annotations: [{ type: 'speech_metadata', style }] }
+    const data = await post('https://generativelanguage.googleapis.com/v1beta/interactions', { 'x-goog-api-key': key }, {
+      model,
+      input: [{ type: 'user_input', content: [content] }],
+      response_format: { type: 'audio' },
+      generation_config: { speech_config: [{ voice }] },
+    }, 20_000)
+    const audio = data.steps?.flatMap(({ content }) => content ?? []).findLast(({ type, data }) => type === 'audio' && data)
+    if (!audio) throw new ApiError(502)
+    return asWav(Buffer.from(audio.data, 'base64'))
+  },
+
+  async groq({ key }, text, [voice, direction]) {
+    if (/\p{L}/u.test(text.replace(/\p{Script=Latin}/gu, ''))) throw new ApiError(415, 1, 'English only')
+    const parts = await Promise.all(pieces(text, 170).map(async part => {
+      const res = await send('https://api.groq.com/openai/v1/audio/speech', { authorization: `Bearer ${key}` }, {
+        model: 'canopylabs/orpheus-v1-english', input: `[${direction}] ${part}`, voice, response_format: 'wav',
+      }, 20_000)
+      return pcmOf(Buffer.from(await res.arrayBuffer()))
+    }))
+    return asWav(Buffer.concat(parts))
+  },
+}
+
+const RANK = Object.keys(ENGINES)
+const voices = parseKeys(process.env.AI_KEYS)
+  .filter(({ kind }) => RANK.includes(kind))
+  .sort((a, b) => RANK.indexOf(a.kind) - RANK.indexOf(b.kind))
+  .flatMap(entry => entry.kind === 'gemini' ? GEMINI_MODELS.map(model => ({ ...entry, model, id: `${entry.key} ${model}` })) : [{ ...entry, id: `${entry.key} voice`, model: entry.kind }])
+const rotate = keyRing(voices, { budget: 40_000, sticky: false })
 
 export default async req => {
   if (!sameSite(req)) return fail(403, 'forbidden')
-  if (!keys.length) return fail(503, 'setup')
+  if (!voices.length) return fail(503, 'setup')
   const shared = req.method === 'GET'
   const { text, mood, act } = shared ? Object.fromEntries(new URL(req.url).searchParams) : await req.json().catch(() => null) ?? {}
   if (typeof text !== 'string' || !text.trim() || text.length > 700 || (shared && !CANNED.has(text))) return fail(400, 'bad_request')
   try {
-    const { model, wav } = await rotate(speak(text, mood, act))
+    const tone = Object.hasOwn(TONES, mood) ? TONES[mood] : TONES.grape
+    const { entry: { kind, model }, wav } = await rotate(async entry => ({ entry, wav: await ENGINES[entry.kind](entry, text, tone[entry.kind], act) }))
+    const keep = kind === voices[0].kind ? 604_800 : 600
     return new Response(wav, {
       headers: {
         'content-type': 'audio/wav',
         'x-voice-model': model,
         ...shared
-          ? { 'cache-control': 'public, max-age=604800', 'netlify-cdn-cache-control': 'public, durable, max-age=31536000', 'netlify-vary': 'query' }
+          ? { 'cache-control': `public, max-age=${keep}`, 'netlify-cdn-cache-control': `public, durable, max-age=${keep}`, 'netlify-vary': 'query' }
           : { 'cache-control': 'no-store' },
       },
     })

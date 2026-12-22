@@ -39,7 +39,7 @@ const CAST = {
   red: ['aria', 'michelle', 'jenny', 'ava', 'samantha'],
 }
 
-const FEMALE = /\b(ana|aria|jenny|zira|samantha|female|heera|neerja|swara|sobhana|pallavi|ava|emma|michelle|sonia|libby|natasha|susan|hazel|karen|moira|tessa|victoria|allison|kalpana|lekha)\b/i
+const NATURAL = /natural|neural|premium|enhanced|siri/i
 const MALE = /\b(male|david|mark|guy|ravi|prabhat|madhur|midhun|daniel|george|james|ryan|brian|andrew|christopher|eric|roger|steffan|alex|fred|rishi|liam)\b/i
 const SCRIPTS = [[/[\u0D00-\u0D7F]/, 'ml'], [/[\u0900-\u097F]/, 'hi'], [/[\u0B80-\u0BFF]/, 'ta'], [/[\u0C00-\u0C7F]/, 'te'], [/[\u0C80-\u0CFF]/, 'kn'], [/[\u3040-\u30FF]/, 'ja'], [/[\u0600-\u06FF]/, 'ar']]
 
@@ -103,9 +103,9 @@ export const createSound = (Context = window.AudioContext, onWake = () => {}) =>
     return filter
   }
 
-  const syllable = (at, [from, to, open, close, length, flutter = 7], volume, key) => {
+  const syllable = (at, [from, to, open, close, length, flutter = 7], volume, key, into = voice) => {
     const out = env(at, length, volume, 0.022)
-    out.connect(voice)
+    out.connect(into)
     const reed = ctx.createOscillator()
     const body = ctx.createOscillator()
     reed.type = 'sawtooth'
@@ -173,6 +173,8 @@ export const createSound = (Context = window.AudioContext, onWake = () => {}) =>
     source?.stop()
     source = null
     faking = false
+    chatter?.disconnect()
+    chatter = null
     finish?.()
     finish = null
   }
@@ -191,16 +193,39 @@ export const createSound = (Context = window.AudioContext, onWake = () => {}) =>
   ])
   const rank = ({ name }) => {
     const role = (CAST[mood] ?? CAST.grape).findIndex(who => new RegExp(`\\b${who}\\b`, 'i').test(name))
-    return (role < 0 ? (FEMALE.test(name) ? 20 : MALE.test(name) ? 60 : 40) : role) + (/natural|neural|premium|enhanced|google/i.test(name) ? 0 : 10)
+    return role < 0 ? 20 : role
   }
+
+  let chatter = null
+  const babble = text => new Promise(done => {
+    chatter = ctx.createGain()
+    chatter.connect(voice)
+    const vowels = Object.keys(VOWELS)
+    let at = ctx.currentTime + 0.03
+    for (const word of text.split(/\s+/).slice(0, 26)) {
+      const beats = Math.min(3, Math.ceil(word.length / 3))
+      const ends = /[.!?…,]$/.test(word)
+      for (let i = 0; i < beats; i++) {
+        const code = word.codePointAt(i * 2 % word.length)
+        const from = 560 + (code % 9) * 38
+        const rise = ends && i === beats - 1 ? (word.endsWith('?') ? 1.4 : 0.76) : 0.92 + (code % 5) * 0.06
+        syllable(at, [from, from * rise, vowels[code % 5], vowels[(code >> 2) % 5], 0.115], 0.13, tone.key, chatter)
+        at += 0.1
+      }
+      at += ends ? 0.2 : 0.045
+    }
+    const timer = setTimeout(done, (at - ctx.currentTime) * 1000)
+    finish = () => { clearTimeout(timer); done() }
+  })
 
   const device = text => new Promise(done => {
     if (!synth) return done(false)
     const lang = SCRIPTS.find(([re]) => re.test(text))?.[1] ?? 'en'
-    const voices = synth.getVoices().filter(v => v.lang.toLowerCase().startsWith(lang))
+    const voices = synth.getVoices().filter(({ lang: code, name }) => code.toLowerCase().startsWith(lang) && NATURAL.test(name) && !MALE.test(name))
+    if (!voices.length) return done(false)
     const line = new SpeechSynthesisUtterance(text)
-    line.voice = voices.toSorted((a, b) => rank(a) - rank(b))[0] ?? null
-    line.lang = line.voice?.lang ?? lang
+    line.voice = voices.toSorted((a, b) => rank(a) - rank(b))[0]
+    line.lang = line.voice.lang
     line.pitch = tone.pitch
     line.rate = tone.pace
     let started = false
@@ -220,7 +245,7 @@ export const createSound = (Context = window.AudioContext, onWake = () => {}) =>
     const words = { text, mood, act }
     const signal = AbortSignal.timeout(45_000)
     const res = await (CANNED.has(text)
-      ? fetch(`/api/voice?${new URLSearchParams(words)}`, { signal })
+      ? fetch(`/api/voice?${new URLSearchParams({ ...words, v: 2 })}`, { signal })
       : fetch('/api/voice', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(words), signal }))
     if (!res.ok) throw new Error(`voice ${res.status}`)
     const buffer = await ctx.decodeAudioData(await res.arrayBuffer())
@@ -252,11 +277,11 @@ export const createSound = (Context = window.AudioContext, onWake = () => {}) =>
         source.start()
       })
     } catch (error) {
-      console.warn('Using the device voice instead:', error.message)
+      console.warn('No cloud voice right now:', error.message)
       await casting()
       if (mine !== turn) return
       onStart()
-      if (!await device(text) && mine === turn) await pretend(reading)
+      if (!await device(text) && mine === turn) await babble(text)
     }
   }
 

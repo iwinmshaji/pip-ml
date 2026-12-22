@@ -2,9 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 console.warn = () => {}
-process.env.AI_KEYS = 'sk-ant-a,AIzaB,gsk_c'
+process.env.AI_KEYS = 'sk-ant-a,AIzaB,gsk_c,sk_d'
 const { default: chat, cleanMessages, parseReply } = await import('../netlify/functions/chat.mjs')
-const { asWav, default: voice } = await import('../netlify/functions/voice.mjs')
+const { asWav, default: voice, pieces } = await import('../netlify/functions/voice.mjs')
 
 const call = (handler, body, origin = 'https://pip.test') =>
   handler(new Request('https://pip.test/api', { method: 'POST', headers: { origin }, body: JSON.stringify(body) }))
@@ -32,8 +32,8 @@ test('chat falls over from a limited Claude key to Gemini', async t => {
   assert.deepEqual(urls, ['api.anthropic.com', 'generativelanguage.googleapis.com'])
 })
 
-test('voice returns the last audio block and other sites are refused', async t => {
-  t.mock.method(globalThis, 'fetch', async () => Response.json({ steps: [{ content: [{ type: 'audio', data: btoa('RIFF') }] }] }))
+test('voice returns her audio and other sites are refused', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ audio_data: btoa('RIFF') }))
   const res = await call(voice, { text: 'hi' })
   assert.equal(await res.text(), 'RIFF')
   assert.equal((await call(voice, { text: 'hi' }, 'https://evil.test')).status, 403)
@@ -56,17 +56,35 @@ test('hair colour changes the persona, unknown moods do not', async t => {
   assert.doesNotMatch(systems[2], /undefined|RED|PINK/)
 })
 
-test('each voice model has its own limit, so the next one takes over', async t => {
-  const models = []
-  t.mock.method(globalThis, 'fetch', async (_, { body }) => {
+test('Speechify always speaks first, then Gemini, then Groq, whatever the key order', async t => {
+  const asked = []
+  let working = 'speechify'
+  t.mock.method(globalThis, 'fetch', async (url, { body }) => {
+    const host = new URL(url).host
     const { model } = JSON.parse(body)
-    models.push(model)
-    return model.includes('lite') ? Response.json({ steps: [{ content: [{ type: 'audio', data: btoa('RIFF') }] }] }) : new Response('', { status: 429 })
+    asked.push(model)
+    if (!host.includes(working) && !model.includes(working)) return new Response('', { status: 429, headers: { 'retry-after': '0.001' } })
+    return host.includes('groq') ? new Response(asWav(Buffer.alloc(80)))
+      : Response.json({ audio_data: btoa('RIFF'), steps: [{ content: [{ type: 'audio', data: btoa('RIFF') }] }] })
   })
-  const res = await call(voice, { text: 'hi', mood: 'red', act: 'angry' })
-  assert.equal(res.headers.get('x-voice-model'), 'gemini-3.8-flash-lite-tts')
-  assert.equal(res.headers.get('cache-control'), 'no-store')
-  assert.deepEqual(models, ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'])
+  const model = async mood => (await call(voice, { text: 'Hello there.', mood, act: 'angry' })).headers.get('x-voice-model')
+  assert.equal(await model('red'), 'speechify')
+  working = 'flash-lite'
+  assert.equal(await model('red'), 'gemini-3.8-flash-lite-tts')
+  await new Promise(done => setTimeout(done, 10))
+  working = 'groq'
+  assert.equal(await model('pink'), 'groq')
+  await new Promise(done => setTimeout(done, 10))
+  working = 'speechify'
+  assert.equal(await model('red'), 'speechify')
+  assert.deepEqual(asked.slice(0, 3), ['simba-3.5', 'simba-3.5', 'gemini-3.8-flash-tts'])
+})
+
+test('long lines are cut at sentences without losing words', () => {
+  const text = 'One short line. ' + 'word '.repeat(80) + 'end! Bye?'
+  const parts = pieces(text, 170)
+  assert.ok(parts.every(part => part.length <= 170))
+  assert.equal(parts.join(' ').replace(/\s+/g, ' '), text.replace(/\s+/g, ' ').trim())
 })
 
 test('raw audio gets a playable header, finished audio is left alone', () => {
@@ -77,7 +95,7 @@ test('raw audio gets a playable header, finished audio is left alone', () => {
 })
 
 test('only her fixed lines can be fetched and shared publicly', async t => {
-  t.mock.method(globalThis, 'fetch', async () => Response.json({ steps: [{ content: [{ type: 'audio', data: btoa('RIFF') }] }] }))
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ audio_data: btoa('RIFF') }))
   const get = text => voice(new Request(`https://pip.test/api/voice?${new URLSearchParams({ text, mood: 'grape' })}`))
   assert.match((await get('Water. Stretch. Then conquer.')).headers.get('netlify-cdn-cache-control'), /durable/)
   assert.equal((await get('something private')).status, 400)

@@ -64,7 +64,7 @@ export const cleanMessages = input => {
   return valid ? turns.map(({ role, content }) => ({ role, content })) : null
 }
 
-const keys = parseKeys(process.env.AI_KEYS)
+const keys = parseKeys(process.env.AI_KEYS).filter(({ kind }) => kind in PROVIDERS)
 const rotate = keyRing(keys)
 
 export default async req => {

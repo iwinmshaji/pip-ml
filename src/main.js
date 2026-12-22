@@ -489,7 +489,7 @@ form.addEventListener('submit', event => {
   field.value = ''
   ask(text)
 })
-field.addEventListener('input', () => brain.touch())
+field.addEventListener('input', brain.seen)
 
 const Recognition = window.SpeechRecognition ?? window.webkitSpeechRecognition
 if (Recognition) {

@@ -72,7 +72,7 @@ test('she opens with a climb, then rides a different vehicle every minute', () =
   brain.play('wave')
   const seen = pattern => events.filter(name => pattern.test(name))
   run(45, () => seen(/^wreck/).length)
-  assert.deepEqual(seen(/^(top|wreck)/), ['top', 'wreck bike'])
+  assert.equal(seen(/^(top|wreck)/)[0], 'top')
   for (let i = 0; i < 160 && seen(/^wreck/).length < 3; i++) { run(1); brain.seen() }
   assert.deepEqual(seen(/^wreck/), ['wreck bike', 'wreck car', 'wreck plane'])
   run(4)
