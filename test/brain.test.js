@@ -64,16 +64,14 @@ test('a dropped Pip lands and tumbles', () => {
   assert.ok(events.includes('crash'))
 })
 
-test('she takes a different vehicle every four minutes and wrecks it on the title', () => {
+test('she opens with a climb, then rides a different vehicle every minute', () => {
   const { brain, events, run } = setup()
-  const rides = []
-  for (let i = 0; i < 3; i++) {
-    for (let t = 0; t < 240; t += 20) { run(20); brain.seen() }
-    events.length = 0
-    run(120, () => { brain.seen(); return events.some(name => name.startsWith('wreck')) })
-    rides.push(events.find(name => name.startsWith('wreck')))
-  }
-  assert.equal(new Set(rides).size, 3)
+  brain.play('wave')
+  const seen = pattern => events.filter(name => pattern.test(name))
+  run(45, () => seen(/^wreck/).length)
+  assert.deepEqual(seen(/^(top|wreck)/), ['top', 'wreck bike'])
+  for (let i = 0; i < 160 && seen(/^wreck/).length < 3; i++) { run(1); brain.seen() }
+  assert.deepEqual(seen(/^wreck/), ['wreck bike', 'wreck car', 'wreck plane'])
   run(4)
   assert.equal(brain.update(1 / 60, 0).gear, null)
 })

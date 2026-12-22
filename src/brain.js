@@ -16,7 +16,8 @@ const GRAVITY = 5200
 const STEP = 1 / 120
 const GRIP = 864
 const LONELY_AFTER = 180
-const RIDE_EVERY = 240
+const FIRST_RIDE = 18
+const RIDE_EVERY = 60
 const RIDES = ['bike', 'car', 'plane']
 const smooth = t => t * t * (3 - 2 * t)
 
@@ -58,7 +59,7 @@ export const createBrain = ({ calm = false, sound, emit = () => {}, ledge = () =
   let act = null, name = '', wait = 0, gap = 0.6
   let speaking = false, beat = 0
   let riding = null, gear = null, kick = 0
-  let nextRide = RIDE_EVERY, garage = Math.floor(Math.random() * RIDES.length)
+  let nextRide = FIRST_RIDE, garage = 0, opened = false
   let mood = MOODS.grape
   let tint = [...mood.tint], rage = 0, frown = 0, wail = 0
 
@@ -634,7 +635,10 @@ export const createBrain = ({ calm = false, sound, emit = () => {}, ledge = () =
       gap = between(0.45, 0.9) / force
       return
     }
-    if (!calm && time > nextRide) play('ride')
+    if (!calm && !opened) {
+      opened = true
+      play('climb')
+    } else if (!calm && time > nextRide) play('ride')
     else if (!calm && time - lastSeen > LONELY_AFTER) play('lonely')
     else play((calm ? quiet : bags.get(mood.idle))())
   }
