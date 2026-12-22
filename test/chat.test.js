@@ -50,6 +50,7 @@ test('hair colour changes the persona, unknown moods do not', async t => {
   const acts = []
   for (const mood of ['red', 'pink', 'constructor']) acts.push((await (await call(chat, { messages, mood })).json()).act)
   assert.deepEqual(acts, ['angry', 'cuddle', 'happy'])
+  assert.ok(systems.every(system => system.includes('Your dad is Iwin')))
   assert.match(systems[0], /RED/)
   assert.match(systems[1], /Papa/)
   assert.doesNotMatch(systems[2], /undefined|RED|PINK/)
