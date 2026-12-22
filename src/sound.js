@@ -1,0 +1,226 @@
+const VOWELS = {
+  a: [1150, 1900], i: [480, 3500], u: [520, 1350], o: [700, 1250], e: [720, 2900],
+}
+
+const LINES = {
+  hello: [[620, 980, 'u', 'i', 0.17], [760, 1120, 'i', 'a', 0.24]],
+  yay: [[560, 1180, 'i', 'e', 0.36]],
+  ask: [[520, 860, 'u', 'o', 0.32]],
+  oh: [[900, 640, 'o', 'u', 0.2]],
+  squeak: [[820, 1320, 'u', 'i', 0.13]],
+  giggle: [[1040, 940, 'i', 'e', 0.07], [980, 880, 'i', 'e', 0.07], [930, 830, 'i', 'e', 0.07], [880, 760, 'i', 'e', 0.11]],
+  yawn: [[480, 700, 'u', 'a', 0.5], [700, 360, 'a', 'u', 0.62]],
+  brr: [[660, 720, 'u', 'u', 0.42, 30]],
+  hmm: [[430, 520, 'u', 'u', 0.34]],
+  mew: [[700, 960, 'i', 'a', 0.16], [960, 620, 'a', 'u', 0.22]],
+}
+
+const TUNE = [0, 4, 7, 9, 7, 4, 2, 7, 9, 12, 9, 7]
+
+const FEMALE = /ana|aria|jenny|zira|samantha|female|heera|neerja|swara|sobhana|pallavi|ava|emma|michelle|sonia|libby|natasha|susan|hazel|karen|moira|tessa|victoria|allison|kalpana|lekha/i
+const MALE = /\bmale|david|mark|guy|ravi|prabhat|madhur|midhun|daniel|george|james|ryan|brian|andrew|christopher|eric|roger|steffan|alex|fred|rishi/i
+const SCRIPTS = [[/[\u0D00-\u0D7F]/, 'ml'], [/[\u0900-\u097F]/, 'hi'], [/[\u0B80-\u0BFF]/, 'ta'], [/[\u0C00-\u0C7F]/, 'te'], [/[\u0C80-\u0CFF]/, 'kn'], [/[\u3040-\u30FF]/, 'ja'], [/[\u0600-\u06FF]/, 'ar']]
+
+export const createSound = (Context = window.AudioContext) => {
+  let ctx, master, voice, meter, samples, noise
+  let muted = false
+  let source = null, finish = null, faking = false, turn = 0
+
+  const unlock = () => {
+    if (!ctx) {
+      ctx = new Context()
+      master = ctx.createGain()
+      master.gain.value = muted ? 0 : 1
+      const limiter = ctx.createDynamicsCompressor()
+      master.connect(limiter).connect(ctx.destination)
+      voice = ctx.createGain()
+      meter = ctx.createAnalyser()
+      meter.fftSize = 512
+      samples = new Float32Array(meter.fftSize)
+      voice.connect(meter).connect(master)
+      noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate)
+      const data = noise.getChannelData(0)
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
+    }
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {})
+  }
+  const ready = () => ctx?.state === 'running'
+
+  const env = (at, length, peak, attack = 0.02) => {
+    const gain = ctx.createGain()
+    gain.gain.setValueAtTime(0.0001, at)
+    gain.gain.exponentialRampToValueAtTime(peak, at + attack)
+    gain.gain.setValueAtTime(peak, at + Math.max(attack, length * 0.55))
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + length)
+    return gain
+  }
+
+  const hiss = (at, length, peak, type, frequency, out = master) => {
+    const src = ctx.createBufferSource()
+    src.buffer = noise
+    const filter = ctx.createBiquadFilter()
+    filter.type = type
+    filter.frequency.value = frequency
+    src.connect(filter).connect(env(at, length, peak, 0.008)).connect(out)
+    src.start(at, Math.random() * 0.4, length + 0.05)
+    return filter
+  }
+
+  const syllable = (at, [from, to, open, close, length, flutter = 7], volume, key) => {
+    const out = env(at, length, volume, 0.022)
+    out.connect(voice)
+    const tone = ctx.createOscillator()
+    const body = ctx.createOscillator()
+    tone.type = 'sawtooth'
+    body.type = 'sine'
+    const wobble = ctx.createOscillator()
+    const depth = ctx.createGain()
+    wobble.frequency.value = flutter
+    depth.gain.value = flutter > 20 ? 90 : 14
+    wobble.connect(depth)
+    for (const osc of [tone, body]) {
+      depth.connect(osc.frequency)
+      osc.frequency.setValueAtTime(from * key, at)
+      osc.frequency.exponentialRampToValueAtTime(to * key, at + length * 0.6)
+      osc.frequency.exponentialRampToValueAtTime(to * key * 0.94, at + length)
+    }
+    const warm = ctx.createGain()
+    warm.gain.value = 0.55
+    body.connect(warm).connect(out)
+    VOWELS[open].forEach((f, i) => {
+      const formant = ctx.createBiquadFilter()
+      formant.type = 'bandpass'
+      formant.Q.value = i ? 7 : 4
+      formant.frequency.setValueAtTime(f, at)
+      formant.frequency.linearRampToValueAtTime(VOWELS[close][i], at + length * 0.7)
+      const gain = ctx.createGain()
+      gain.gain.value = i ? 0.45 : 0.9
+      tone.connect(formant).connect(gain).connect(out)
+    })
+    for (const osc of [tone, body, wobble]) {
+      osc.start(at)
+      osc.stop(at + length + 0.03)
+    }
+  }
+
+  const say = (line, volume = 0.16) => {
+    if (!ready() || source || faking) return
+    if (line === 'snore') {
+      hiss(ctx.currentTime, 0.9, 0.05, 'lowpass', 520, voice)
+      hiss(ctx.currentTime + 1.1, 0.7, 0.03, 'bandpass', 1500, voice)
+      return
+    }
+    const key = 0.94 + Math.random() * 0.14
+    let at = ctx.currentTime + 0.01
+    for (const part of LINES[line]) {
+      syllable(at, part, volume, key)
+      at += part[4] * 0.92
+    }
+  }
+
+  const blip = (from, to, length, peak, type = 'sine') => {
+    if (!ready()) return
+    const at = ctx.currentTime
+    const osc = ctx.createOscillator()
+    osc.type = type
+    osc.frequency.setValueAtTime(from, at)
+    osc.frequency.exponentialRampToValueAtTime(to, at + length)
+    osc.connect(env(at, length, peak, 0.008)).connect(master)
+    osc.start(at)
+    osc.stop(at + length + 0.02)
+  }
+
+  const quiet = () => {
+    turn++
+    window.speechSynthesis?.cancel()
+    source?.stop()
+    source = null
+    faking = false
+    finish?.()
+    finish = null
+  }
+
+  const pretend = seconds => new Promise(done => {
+    faking = true
+    const timer = setTimeout(() => { faking = false; done() }, seconds * 1000)
+    finish = () => { clearTimeout(timer); done() }
+  })
+
+  const device = text => new Promise(done => {
+    const synth = window.speechSynthesis
+    if (!synth) return done(false)
+    const lang = SCRIPTS.find(([re]) => re.test(text))?.[1] ?? 'en'
+    const voices = synth.getVoices().filter(v => v.lang.toLowerCase().startsWith(lang))
+    const line = new SpeechSynthesisUtterance(text)
+    line.voice = voices.find(v => FEMALE.test(v.name)) ?? voices.find(v => !MALE.test(v.name)) ?? voices[0] ?? null
+    line.lang = line.voice?.lang ?? lang
+    line.pitch = 1.45
+    line.rate = 1.04
+    let started = false
+    const end = ok => { faking = false; clearTimeout(guard); done(ok) }
+    const guard = setTimeout(() => { if (!started) { synth.cancel(); end(false) } }, 2500)
+    line.onstart = () => { started = true; faking = true }
+    line.onend = () => end(true)
+    line.onerror = () => end(started)
+    finish = () => end(true)
+    synth.speak(line)
+  })
+
+  const speak = async (text, onStart = () => {}) => {
+    quiet()
+    const mine = turn
+    const reading = Math.min(12, 1.2 + text.length * 0.055)
+    if (muted || !ready()) {
+      onStart()
+      return pretend(reading)
+    }
+    try {
+      const res = await fetch('/api/voice', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text }),
+        signal: AbortSignal.timeout(28_000),
+      })
+      if (!res.ok) throw new Error(res.status)
+      const buffer = await ctx.decodeAudioData(await res.arrayBuffer())
+      if (mine !== turn) return
+      onStart()
+      await new Promise(done => {
+        finish = done
+        source = ctx.createBufferSource()
+        source.buffer = buffer
+        source.playbackRate.value = 1.05
+        source.connect(voice)
+        source.onended = () => { if (mine === turn) source = null; done() }
+        source.start()
+      })
+    } catch {
+      if (mine !== turn) return
+      onStart()
+      if (!await device(text) && mine === turn) await pretend(reading)
+    }
+  }
+
+  const level = () => {
+    if (faking) {
+      const t = performance.now() / 1000
+      return Math.abs(Math.sin(t * 11)) * (0.45 + 0.4 * Math.abs(Math.sin(t * 3.7)))
+    }
+    if (!meter) return 0
+    meter.getFloatTimeDomainData(samples)
+    return Math.min(1, Math.sqrt(samples.reduce((sum, v) => sum + v * v, 0) / samples.length) * 7)
+  }
+
+  return {
+    unlock, speak, quiet, level, say,
+    hop: () => { blip(300, 760, 0.15, 0.1); if (Math.random() < 0.4) say('squeak', 0.1) },
+    land: hit => { if (!ready()) return; blip(170, 70, 0.11, 0.13 * hit); hiss(ctx.currentTime, 0.09, 0.05 * hit, 'lowpass', 900) },
+    step: odd => { if (!ready()) return; hiss(ctx.currentTime, 0.05, 0.045, 'bandpass', odd ? 1300 : 1050) },
+    note: i => blip(523 * 2 ** (TUNE[i % TUNE.length] / 12), 525 * 2 ** (TUNE[i % TUNE.length] / 12), 0.2, 0.06, 'triangle'),
+    mute(value) {
+      muted = value
+      if (value) window.speechSynthesis?.cancel()
+      master?.gain.setTargetAtTime(value ? 0 : 1, ctx.currentTime, 0.03)
+    },
+  }
+}

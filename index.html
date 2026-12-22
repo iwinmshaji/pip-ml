@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en" data-hair="grape">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#2b1440">
+  <title>Pip, the pineapple who talks back</title>
+  <meta name="description" content="Talk or type to Pip, a fluffy pineapple creature who listens, answers out loud and never sits still.">
+  <meta property="og:title" content="Pip, the pineapple who talks back">
+  <meta property="og:description" content="Say something to her. She answers out loud.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="%SITE%/media/share.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/media/icon.png">
+  <link rel="preload" as="image" href="/media/pip-atlas.webp" type="image/webp">
+  <script type="module" src="/src/main.js"></script>
+</head>
+<body>
+  <video id="bg" autoplay muted loop playsinline preload="auto" poster="/media/poster.jpg" aria-hidden="true" tabindex="-1">
+    <source src="/media/bg.mp4" type="video/mp4">
+  </video>
+
+  <header>
+    <a class="name" href="#top">Pip</a>
+    <nav>
+      <a href="#about">About her</a>
+      <a href="#note">Leave a note</a>
+      <button id="mute" type="button" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.500 9.500z"/><path class="waves" d="M15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.700 7.700 0 0 1 0 11"/><path class="slash" d="M15.500 9.500l5 5m0-5l-5 5"/></svg>
+        <span>Sound on</span>
+      </button>
+    </nav>
+  </header>
+
+  <main id="top">
+    <section class="scene" aria-label="Pip's field">
+      <div class="hello">
+        <h1>Say hi to Pip.</h1>
+        <p>Talk or type, and she'll answer out loud. She also likes being petted.</p>
+      </div>
+
+      <canvas id="stage" aria-hidden="true"></canvas>
+      <button id="pip" type="button" aria-label="Pet Pip"></button>
+      <div id="hearts" aria-hidden="true"></div>
+      <div id="bubble" role="status"><p></p></div>
+
+      <div class="dock">
+        <div class="asks">
+          <button type="button" data-ask="Tell me a joke!">Tell a joke</button>
+          <button type="button" data-act="dance">Dance</button>
+          <button type="button" data-act="fortune">My fortune</button>
+        </div>
+        <form id="talk" autocomplete="off">
+          <button id="mic" type="button" aria-label="Talk to Pip" aria-pressed="false" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/></svg>
+          </button>
+          <input type="text" name="message" aria-label="Message to Pip" placeholder="Say something to Pip" data-hint="Say something to Pip" maxlength="500" enterkeyhint="send">
+          <button class="send" type="submit" aria-label="Send">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+          </button>
+        </form>
+      </div>
+      <fieldset class="hair">
+        <legend>Hair</legend>
+        <label><input type="radio" name="hair" value="grape" checked><span>Grape</span></label>
+        <label><input type="radio" name="hair" value="berry"><span>Berry</span></label>
+        <label><input type="radio" name="hair" value="ocean"><span>Ocean</span></label>
+        <label><input type="radio" name="hair" value="mint"><span>Mint</span></label>
+      </fieldset>
+      <p id="pets"></p>
+    </section>
+
+    <div class="below">
+      <section class="about" id="about">
+        <img src="/media/pip-portrait.webp" width="900" height="900" loading="lazy" alt="Portrait of Pip: a round, fluffy yellow pineapple with leafy crown, messy purple hair, green eyes and a ribbon">
+        <div>
+          <h2>Know your pineapple</h2>
+          <dl>
+            <div><dt>Likes</dt><dd>Golden afternoons, ribbons, and hearing about your day.</dd></div>
+            <div><dt>Fears</dt><dd>Fruit salad, pizza debates, and being left on read.</dd></div>
+            <div><dt>Good at</dt><dd>Jokes, pep talks, and surprisingly sharp advice.</dd></div>
+            <div><dt>Bad at</dt><dd>Standing still.</dd></div>
+          </dl>
+          <p class="fine">Pip is an AI character, so she can get things wrong. What you say to her is sent to an AI service to write her answers.</p>
+        </div>
+      </section>
+
+      <section class="write" id="note">
+        <div>
+          <h2>Leave her a note</h2>
+          <p>A real person reads these, not Pip.</p>
+        </div>
+        <form class="note" name="pip-notes" method="POST" data-netlify="true" netlify-honeypot="bot-field">
+          <input type="hidden" name="form-name" value="pip-notes">
+          <p hidden><label>Skip this: <input name="bot-field" tabindex="-1" autocomplete="off"></label></p>
+          <label>Your name<input name="name" required maxlength="40" autocomplete="given-name"></label>
+          <label>Message<textarea name="message" required maxlength="500" rows="4"></textarea></label>
+          <button type="submit">Send note</button>
+          <p role="status"></p>
+        </form>
+      </section>
+      <footer>Pip's field, <span id="year"></span></footer>
+    </div>
+  </main>
+</body>
+</html>

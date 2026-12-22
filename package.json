@@ -1,0 +1,15 @@
+{
+  "name": "pip-the-pineapple",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "@fontsource-variable/baloo-2": "^5.3.1",
+    "vite": "^7.0.0"
+  }
+}

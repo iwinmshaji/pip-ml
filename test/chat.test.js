@@ -1,0 +1,40 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+console.warn = () => {}
+process.env.AI_KEYS = 'sk-ant-a,AIzaB'
+const { default: chat, cleanMessages, parseReply } = await import('../netlify/functions/chat.mjs')
+const { default: voice } = await import('../netlify/functions/voice.mjs')
+
+const call = (handler, body, origin = 'https://pip.test') =>
+  handler(new Request('https://pip.test/api', { method: 'POST', headers: { origin }, body: JSON.stringify(body) }))
+
+test('reply tags become acts and markup is stripped', () => {
+  assert.deepEqual(parseReply('[Dance] *Yay!* 🍍 [wave] ok'), { act: 'dance', say: 'Yay! ok' })
+  assert.deepEqual(parseReply('plain'), { act: 'happy', say: 'plain' })
+})
+
+test('history is trimmed and bad input refused', () => {
+  assert.equal(cleanMessages([{ role: 'system', content: 'x' }]), null)
+  assert.equal(cleanMessages([{ role: 'user', content: 'x'.repeat(801) }]), null)
+  assert.equal(cleanMessages([null]), null)
+  assert.deepEqual(cleanMessages([{ role: 'assistant', content: 'a' }, { role: 'user', content: 'b', extra: 1 }]), [{ role: 'user', content: 'b' }])
+})
+
+test('chat falls over from a limited Claude key to Gemini', async t => {
+  const urls = []
+  t.mock.method(globalThis, 'fetch', async url => {
+    urls.push(new URL(url).host)
+    return url.includes('anthropic') ? new Response('', { status: 429 }) : Response.json({ choices: [{ message: { content: '[wave] Hello!' } }] })
+  })
+  const res = await call(chat, { messages: [{ role: 'user', content: 'hi' }] })
+  assert.deepEqual(await res.json(), { act: 'wave', say: 'Hello!' })
+  assert.deepEqual(urls, ['api.anthropic.com', 'generativelanguage.googleapis.com'])
+})
+
+test('voice returns the last audio block and other sites are refused', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ steps: [{ content: [{ type: 'audio', data: btoa('RIFF') }] }] }))
+  const res = await call(voice, { text: 'hi' })
+  assert.equal(await res.text(), 'RIFF')
+  assert.equal((await call(voice, { text: 'hi' }, 'https://evil.test')).status, 403)
+})
