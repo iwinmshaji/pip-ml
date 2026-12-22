@@ -1,6 +1,8 @@
 import '@fontsource-variable/baloo-2'
 import './style.css'
 import atlas from './pip-atlas.webp'
+import { EXCUSES, FORTUNES, REACTIONS } from '../shared/lines.js'
+import { BAZOOKA, PROPS, ROCKET } from './props.js'
 import { bag } from './bag.js'
 import { createBrain } from './brain.js'
 import { createPuppet } from './puppet.js'
@@ -27,16 +29,20 @@ if (calm || navigator.connection?.saveData) $('#bg').pause()
 
 const sound = createSound()
 const title = $('h1')
+title.setAttribute('aria-label', title.textContent)
+title.innerHTML = title.textContent.split(' ').map(word =>
+  `<span class="word" aria-hidden="true">${[...word].map(letter => `<b>${letter}</b>`).join('')}</span>`).join(' ')
+const letters = [...title.querySelectorAll('b')]
+let fallen = false
 const layout = { w: 0, h: 0, scale: 1, ground: 0, home: 0, horizon: 0 }
 const floor = z => layout.horizon + (layout.ground - layout.horizon) * z
 
 const ledge = () => {
-  if (!title.offsetParent) return null
-  const line = document.createRange()
-  line.selectNodeContents(title)
+  if (fallen || !title.offsetParent) return null
   const stage = scene.getBoundingClientRect()
-  const boxes = [...line.getClientRects()]
-  const top = title.getBoundingClientRect().top - stage.top + parseFloat(getComputedStyle(title).fontSize) * 0.13
+  const boxes = letters.map(letter => letter.getBoundingClientRect())
+  const box = title.getBoundingClientRect()
+  const top = box.top - stage.top + parseFloat(getComputedStyle(title).fontSize) * 0.13
   const z = Math.min(0.5, Math.max(0.2, (top - 44) / (1200 * layout.scale)))
   const half = 250 * z * layout.scale
   const right = Math.max(...boxes.map(box => box.right)) - stage.left
@@ -44,8 +50,9 @@ const ledge = () => {
   return {
     z,
     wall: world(Math.min(right + half * 0.75, layout.w - half)),
-    stand: world(boxes[0].right - stage.left - half * 0.9),
+    stand: world(Math.max(...boxes.filter(({ top }) => Math.abs(top - boxes[0].top) < 9).map(({ right }) => right)) - stage.left - half * 0.9),
     y: (floor(z) - top) / layout.scale,
+    hit: { x: world(right + half * 0.6), y: (floor(z) - (box.top + box.height / 2 - stage.top)) / layout.scale - 430 * z },
   }
 }
 
@@ -53,6 +60,44 @@ const nudge = (angle, ms) => calm || title.animate(
   [{ transform: 'none' }, { transform: `rotate(${angle}deg) translateY(3px)` }, { transform: `rotate(${-angle / 2}deg)` }, { transform: 'none' }],
   { duration: ms, easing: 'ease-out' },
 )
+
+const scatter = (stay, force = 1) => {
+  const stage = scene.getBoundingClientRect()
+  const ground = stage.top + floor(0.62)
+  letters.forEach((letter, i) => {
+    letter.getAnimations().forEach(motion => motion.cancel())
+    if (calm) return stay && letter.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 400, fill: 'forwards' })
+    const box = letter.getBoundingClientRect()
+    const dx = (Math.random() - 0.62) * 260 * force
+    const up = -(60 + Math.random() * 130) * force
+    const spin = (Math.random() - 0.5) * 300 * force
+    if (!stay) return letter.animate([
+      { transform: 'none', easing: 'cubic-bezier(.1,.8,.4,1)' },
+      { transform: `translate(${dx}px, ${up}px) rotate(${spin}deg)`, offset: 0.3, easing: 'ease-in' },
+      { transform: `translate(${dx * 1.1}px, 24px) rotate(${spin * 1.3}deg)`, offset: 0.62, easing: 'cubic-bezier(.3,1.5,.5,1)' },
+      { transform: 'none' },
+    ], { duration: 1500 + i * 45 })
+    const drop = ground - box.bottom + box.height * 0.18 + Math.random() * 26
+    const rest = stage.left + 20 + ((stage.width > 860 ? Math.min(stage.width * 0.4, 640) : stage.width * 0.92) - 40) * (i + Math.random() * 0.6) / letters.length - box.left
+    letter.animate([
+      { transform: 'none', easing: 'cubic-bezier(.1,.8,.4,1)' },
+      { transform: `translate(${dx}px, ${up}px) rotate(${spin * 0.5}deg)`, offset: 0.24, easing: 'cubic-bezier(.6,0,.9,.6)' },
+      { transform: `translate(${rest}px, ${drop}px) rotate(${spin}deg)`, offset: 0.62, easing: 'ease-out' },
+      { transform: `translate(${rest * 1.06}px, ${drop - 46}px) rotate(${spin * 1.1}deg)`, offset: 0.76, easing: 'ease-in' },
+      { transform: `translate(${rest * 1.1}px, ${drop}px) rotate(${spin * 1.2}deg)` },
+    ], { duration: 1500 + Math.random() * 500, fill: 'forwards' })
+  })
+}
+const rebuild = () => {
+  if (!fallen) return
+  fallen = false
+  letters.forEach((letter, i) => {
+    const from = getComputedStyle(letter)
+    const start = { transform: from.transform, opacity: from.opacity }
+    letter.getAnimations().forEach(motion => motion.cancel())
+    letter.animate([start, { transform: 'none', opacity: 1 }], { duration: calm ? 1 : 750, delay: calm ? 0 : i * 55, easing: 'cubic-bezier(.3,1.45,.5,1)', fill: 'backwards' })
+  })
+}
 
 const mood = () => document.documentElement.dataset.hair
 const angry = () => mood() === 'red'
@@ -65,7 +110,65 @@ const spot = (ix, iy) => {
   return [layout.home + pose.x * layout.scale + (ix - 668) * size, floor(pose.z) - pose.y * layout.scale + (iy - 1194) * size, size]
 }
 
+const explode = (x, y, power) => {
+  sound.boom(power)
+  if (calm) return
+  spark('flash', x, y, 0.45 * power, { dy: 0, ms: 420, grow: 2.6 })
+  for (let i = 0; i < 16; i++) {
+    const angle = Math.random() * Math.PI * 2
+    const reach = (70 + Math.random() * 190) * power
+    spark(['fire', 'puff', 'smoke', 'star'][i % 4], x, y, (0.35 + Math.random() * 0.5) * power, { dx: Math.cos(angle) * reach, dy: Math.sin(angle) * reach - 40, ms: 700 + Math.random() * 900, grow: 1.7 })
+  }
+  scene.animate([0, 9, -8, 6, -4, 2, 0].map((shift, i) => ({ transform: `translate(${shift * power}px, ${(i % 2 ? -5 : 5) * power * (shift ? 1 : 0)}px)` })), { duration: 460 })
+}
+const bullseye = () => {
+  const stage = scene.getBoundingClientRect()
+  const box = title.getBoundingClientRect()
+  return [box.left + box.width * 0.5 - stage.left, box.top + box.height * 0.5 - stage.top]
+}
+const barrel = () => {
+  const [x, y, size] = spot(640, 830)
+  const [tx, ty] = bullseye()
+  return { x, y, size, angle: Math.atan2(y - ty, x - tx) }
+}
+const fire = () => {
+  const { x, y, size, angle } = barrel()
+  const [tx, ty] = bullseye()
+  const [mx, my] = [x - Math.cos(angle) * 480 * size, y - Math.sin(angle) * 480 * size]
+  const land = () => {
+    rocket.remove()
+    explode(tx, ty, 1.5)
+    fallen = true
+    scatter(true, 1.25)
+  }
+  const rocket = document.createElement('div')
+  rocket.className = 'rocket'
+  rocket.innerHTML = ROCKET
+  scene.append(rocket)
+  if (calm) return land()
+  for (let i = 0; i < 5; i++) spark('smoke', x + Math.cos(angle) * 400 * size, y + Math.sin(angle) * 400 * size, 0.5, { dx: 60 + Math.random() * 90, dy: (Math.random() - 0.5) * 80, ms: 900, grow: 2 })
+  rocket.animate([
+    { transform: `translate(${mx}px, ${my}px) rotate(${angle}rad)` },
+    { transform: `translate(${tx}px, ${ty}px) rotate(${angle}rad)` },
+  ], { duration: 520, easing: 'cubic-bezier(.5,0,.9,.8)', fill: 'forwards' }).finished.then(land)
+}
+
 const events = {
+  threat: () => show('Climb it? Oh, I have a BETTER idea.', 1700),
+  fire,
+  gloat: () => show('HA! Climb THAT! It stays down until you change my hair!', 4200),
+  leave: () => show(line('Wait here. I found something!', 'Move it. I\'m going for a drive.', 'Papa, wait! I have a surprise!'), 1500),
+  ride: kind => show({
+    bike: line('Vroom vroom! Look, no brakes!', 'OUT OF MY WAY!', 'Papa, look, I have a bike!'),
+    car: line('Beep beep! I passed my test! Probably!', 'BEEP! MOVE IT, TITLE!', 'Papa, I\'m driving!'),
+    plane: line('This is your captain speaking. Wheee!', 'Prepare for impact, title!', 'Papa! I\'m flying!'),
+  }[kind], 2600),
+  wreck: () => {
+    const [x, y] = spot(420, 760)
+    explode(x, y, 1)
+    if (!fallen) scatter(false)
+    for (let i = 0; i < 3; i++) spark('tyre', x, y, 0.5, { dx: 90 + i * 110, dy: 170 - i * 60, ms: 1200, turn: 720, ease: 'cubic-bezier(.3,-.6,.7,1)' })
+  },
   tear: () => { tear(500, 700, -1); tear(820, 655, 1) },
   puff: () => { puff(-1); puff(1) },
   zzz: () => spark('zzz', ...spot(900, 330), { dx: 70, dy: -150, ms: 2600, text: 'z' }),
@@ -83,7 +186,7 @@ const events = {
   awake: () => show(line('Mmh… good morning.', 'Ugh. What time is it?', 'I had a dream about you, papa.'), 3500),
   back: () => show(line('You came back!', 'Oh, NOW you show up?!', 'Papa! You came back!'), 3500),
 }
-const brain = createBrain({ calm, sound, ledge, emit: name => events[name]?.() })
+const brain = createBrain({ calm, sound, ledge, emit: (name, detail) => events[name]?.(detail) })
 addEventListener('pointerdown', sound.unlock, { capture: true })
 addEventListener('keydown', sound.unlock, { capture: true })
 
@@ -149,6 +252,22 @@ const show = (text, hold = 0) => {
   hideAt = hold ? performance.now() + hold : Infinity
 }
 
+const gear = $('#gear')
+gear.innerHTML = PROPS
+const gun = $('#gun')
+gun.innerHTML = BAZOOKA
+const equip = ({ x, y, z, roll, gear: kind, kick }) => {
+  gear.dataset.kind = kind ?? ''
+  gun.classList.toggle('out', kind === 'bazooka')
+  if (kind === 'bazooka') {
+    const { x: bx, y: by, size, angle } = barrel()
+    gun.style.transform = `translate(${bx}px, ${by}px) scale(${size}) rotate(${angle}rad) translateX(${kick * 130}px)`
+  } else if (kind) {
+    const size = layout.scale * z
+    gear.style.transform = `translate(${layout.home + x * layout.scale - 8 * size}px, ${floor(z) - y * layout.scale - 434 * size}px) rotate(${roll}rad) scale(${size}) translate(-660px, -760px)`
+  }
+}
+
 const seat = ({ x, y, z }) => {
   const size = 1200 * layout.scale * z
   const px = layout.home + x * layout.scale
@@ -156,7 +275,7 @@ const seat = ({ x, y, z }) => {
   button.style.transform = `translate(${px - button.offsetWidth / 2}px, ${py - button.offsetHeight}px) scale(${z})`
   if (!bubble.classList.contains('on')) return
   const [bw, bh] = [bubble.offsetWidth, bubble.offsetHeight]
-  const lift = Math.max(0, y * layout.scale - 60)
+  const lift = Math.max(0, y * layout.scale - (z < 0.9 ? 0 : 60))
   const top = floor(z) - lift - size - bh - 6
   const beside = top < 64 && layout.w > 560
   const right = px + size * 0.4 + bw + 24 < layout.w
@@ -182,6 +301,7 @@ const run = puppet => {
     pose.uniforms.root = [layout.home + pose.x * layout.scale, pose.y / pose.z, layout.scale * pose.z]
     pose.uniforms.ground = floor(pose.z)
     puppet.draw(pose, size)
+    equip(pose)
     seat(pose)
     frame = visible ? requestAnimationFrame(tick) : 0
   }
@@ -198,7 +318,7 @@ const run = puppet => {
 createPuppet($('#stage'), atlas).then(puppet => {
   run(puppet)
   scene.classList.add('awake')
-  brain.play('wave')
+  brain.play(location.hash === '#ride' ? 'ride' : 'wave')
   show(line('Hi! I\'m Pip. Say something to me!', 'Oh great. It\'s YOU.', 'Papa! You\'re here!'), 6000)
 }).catch(error => {
   console.error(error)
@@ -296,23 +416,17 @@ button.addEventListener('pointermove', event => {
 })
 button.addEventListener('pointerleave', () => { rubbed = 0 })
 
-const EXCUSES = {
-  setup: 'I can\'t think yet! Whoever built my home still has to give me an AI key.',
-  resting: 'Phew, my thoughts got tangled in my hair. Ask me again in a minute?',
-  limit: 'Whoa, so many questions! Let me catch my breath for a minute.',
-  offline: 'I can\'t hear you, the internet went quiet. Is your connection okay?',
-}
 const memory = []
 let turn = 0
 
-const perform = async (text, act) => {
+const perform = async (text, act = 'curious') => {
   const mine = ++turn
   busy = true
   show(text)
-  await sound.speak(text, () => {
+  await sound.speak(text, act, () => {
     if (mine !== turn) return
     brain.stop()
-    if (act) brain.play(act)
+    brain.play(act)
     brain.talk(true)
   })
   if (mine !== turn) return
@@ -405,20 +519,7 @@ if (Recognition) {
   })
 }
 
-const fortune = bag([
-  'Something small and golden is about to go your way.',
-  'The bug is in the last place you will look. Look there first.',
-  'A kind message you send today lands harder than you think.',
-  'Finish the imperfect thing. I will pet it.',
-  'You are one good night of sleep from a great idea.',
-  'Someone is quietly proud of you right now.',
-  'The next tab you open has the answer. Probably.',
-  'Water. Stretch. Then conquer.',
-  'Your future self is already saying thank you.',
-  'Pineapples do not rush. They arrive sweet.',
-  'A tiny risk this week pays off in a big way.',
-  'Today is a good day to finish one thing.',
-])
+const fortune = bag(FORTUNES)
 
 $('.asks').addEventListener('click', ({ target }) => {
   const { ask: question, act } = target.dataset
@@ -426,6 +527,14 @@ $('.asks').addEventListener('click', ({ target }) => {
   else if (act === 'fortune') perform(fortune(), 'curious')
   else if (act) {
     interrupt()
+    if (act === 'climb' && fallen) {
+      brain.play('huff')
+      return show(line('Climb what? The title is in pieces!', 'Climb WHAT? I blew it up, remember?', 'Papa, it\'s broken…'), 3200)
+    }
+    if (act === 'climb' && angry()) {
+      brain.play('bazooka')
+      return bubble.classList.remove('on')
+    }
     brain.play(act)
     show(act === 'dance' ? line('Watch this!', 'One dance. ONE. Then leave me alone.', 'Papa, watch me!') : line('I bet I can climb that!', 'Move. I\'m climbing it.', 'Papa, watch me climb!'), 2600)
   }
@@ -440,18 +549,10 @@ const wear = color => {
 }
 const saved = store.get('pip:hair', 'grape')
 wear(brain.moods.includes(saved) ? saved : 'grape')
-const REACTIONS = {
-  red: ['Hey! Who said you could touch my hair?! Now I\'m FURIOUS!', 'angry'],
-  pink: ['Papa, look! My hair is pink! Am I cute?', 'cuddle'],
-}
 $('.hair').addEventListener('change', ({ target }) => {
   wear(target.value)
-  if (REACTIONS[target.value]) perform(...REACTIONS[target.value])
-  else {
-    interrupt()
-    brain.play('shake')
-    show('Ooh, new hair!', 2200)
-  }
+  rebuild()
+  perform(...REACTIONS[target.value])
 })
 
 const note = $('form.note')

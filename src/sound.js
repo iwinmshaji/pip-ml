@@ -1,5 +1,13 @@
+import { CANNED } from '../shared/lines.js'
+
 const VOWELS = {
   a: [1150, 1900], i: [480, 3500], u: [520, 1350], o: [700, 1250], e: [720, 2900],
+}
+
+const RIDES = {
+  bike: { notes: [62, 93], chop: 23, cutoff: 900, hiss: 0.02 },
+  car: { notes: [78, 117, 157], chop: 46, cutoff: 620, hiss: 0.015 },
+  plane: { notes: [104, 157], chop: 34, cutoff: 1300, hiss: 0.05 },
 }
 
 const LINES = {
@@ -24,15 +32,23 @@ const LINES = {
 
 const TUNE = [0, 4, 7, 9, 7, 4, 2, 7, 9, 12, 9, 7]
 
-const FEMALE = /ana|aria|jenny|zira|samantha|female|heera|neerja|swara|sobhana|pallavi|ava|emma|michelle|sonia|libby|natasha|susan|hazel|karen|moira|tessa|victoria|allison|kalpana|lekha/i
-const MALE = /\bmale|david|mark|guy|ravi|prabhat|madhur|midhun|daniel|george|james|ryan|brian|andrew|christopher|eric|roger|steffan|alex|fred|rishi/i
+const CAST = {
+  grape: ['ana', 'emma', 'ava', 'aria', 'jenny', 'samantha'],
+  ocean: ['ava', 'sonia', 'jenny', 'libby', 'emma', 'samantha'],
+  pink: ['ana', 'maisie', 'emma', 'jenny', 'samantha'],
+  red: ['aria', 'michelle', 'jenny', 'ava', 'samantha'],
+}
+
+const FEMALE = /\b(ana|aria|jenny|zira|samantha|female|heera|neerja|swara|sobhana|pallavi|ava|emma|michelle|sonia|libby|natasha|susan|hazel|karen|moira|tessa|victoria|allison|kalpana|lekha)\b/i
+const MALE = /\b(male|david|mark|guy|ravi|prabhat|madhur|midhun|daniel|george|james|ryan|brian|andrew|christopher|eric|roger|steffan|alex|fred|rishi|liam)\b/i
 const SCRIPTS = [[/[\u0D00-\u0D7F]/, 'ml'], [/[\u0900-\u097F]/, 'hi'], [/[\u0B80-\u0BFF]/, 'ta'], [/[\u0C00-\u0C7F]/, 'te'], [/[\u0C80-\u0CFF]/, 'kn'], [/[\u3040-\u30FF]/, 'ja'], [/[\u0600-\u06FF]/, 'ar']]
 
 const MOODS = {
-  red: { key: 0.72, rate: 0.97, pitch: 0.95, pace: 1.18 },
-  pink: { key: 1.2, rate: 1.13, pitch: 1.8, pace: 1.02 },
+  red: { key: 0.72, rate: 1.05, pitch: 1.05, pace: 1.16 },
+  ocean: { key: 0.9, rate: 1.03, pitch: 1.2, pace: 0.92 },
+  pink: { key: 1.2, rate: 1.17, pitch: 1.75, pace: 1 },
 }
-const EVEN = { key: 1, rate: 1.05, pitch: 1.45, pace: 1.04 }
+const EVEN = { key: 1, rate: 1.1, pitch: 1.45, pace: 1.04 }
 
 export const createSound = (Context = window.AudioContext) => {
   let ctx, master, voice, meter, samples, noise
@@ -160,13 +176,23 @@ export const createSound = (Context = window.AudioContext) => {
     finish = () => { clearTimeout(timer); done() }
   })
 
+  const synth = window.speechSynthesis
+  synth?.getVoices()
+  const casting = () => synth.getVoices().length ? null : Promise.race([
+    new Promise(done => synth.addEventListener('voiceschanged', done, { once: true })),
+    new Promise(done => setTimeout(done, 1200)),
+  ])
+  const rank = ({ name }) => {
+    const role = (CAST[mood] ?? CAST.grape).findIndex(who => new RegExp(`\\b${who}\\b`, 'i').test(name))
+    return (role < 0 ? (FEMALE.test(name) ? 20 : MALE.test(name) ? 60 : 40) : role) + (/natural|neural|premium|enhanced|google/i.test(name) ? 0 : 10)
+  }
+
   const device = text => new Promise(done => {
-    const synth = window.speechSynthesis
     if (!synth) return done(false)
     const lang = SCRIPTS.find(([re]) => re.test(text))?.[1] ?? 'en'
     const voices = synth.getVoices().filter(v => v.lang.toLowerCase().startsWith(lang))
     const line = new SpeechSynthesisUtterance(text)
-    line.voice = voices.find(v => FEMALE.test(v.name)) ?? voices.find(v => !MALE.test(v.name)) ?? voices[0] ?? null
+    line.voice = voices.toSorted((a, b) => rank(a) - rank(b))[0] ?? null
     line.lang = line.voice?.lang ?? lang
     line.pitch = tone.pitch
     line.rate = tone.pace
@@ -180,7 +206,22 @@ export const createSound = (Context = window.AudioContext) => {
     synth.speak(line)
   })
 
-  const speak = async (text, onStart = () => {}) => {
+  const recorded = new Map()
+  const fetchVoice = async (text, act) => {
+    const id = `${mood} ${act} ${text}`
+    if (recorded.has(id)) return recorded.get(id)
+    const words = { text, mood, act }
+    const signal = AbortSignal.timeout(45_000)
+    const res = await (CANNED.has(text)
+      ? fetch(`/api/voice?${new URLSearchParams(words)}`, { signal })
+      : fetch('/api/voice', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(words), signal }))
+    if (!res.ok) throw new Error(`voice ${res.status}`)
+    const buffer = await ctx.decodeAudioData(await res.arrayBuffer())
+    if (CANNED.has(text)) recorded.set(id, buffer)
+    return buffer
+  }
+
+  const speak = async (text, act = 'happy', onStart = () => {}) => {
     quiet()
     const mine = turn
     const reading = Math.min(12, 1.2 + text.length * 0.055)
@@ -189,14 +230,7 @@ export const createSound = (Context = window.AudioContext) => {
       return pretend(reading)
     }
     try {
-      const res = await fetch('/api/voice', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ text, mood }),
-        signal: AbortSignal.timeout(28_000),
-      })
-      if (!res.ok) throw new Error(res.status)
-      const buffer = await ctx.decodeAudioData(await res.arrayBuffer())
+      const buffer = await fetchVoice(text, act)
       if (mine !== turn) return
       onStart()
       await new Promise(done => {
@@ -208,7 +242,9 @@ export const createSound = (Context = window.AudioContext) => {
         source.onended = () => { if (mine === turn) source = null; done() }
         source.start()
       })
-    } catch {
+    } catch (error) {
+      console.warn('Using the device voice instead:', error.message)
+      await casting()
       if (mine !== turn) return
       onStart()
       if (!await device(text) && mine === turn) await pretend(reading)
@@ -225,7 +261,63 @@ export const createSound = (Context = window.AudioContext) => {
     return Math.min(1, Math.sqrt(samples.reduce((sum, v) => sum + v * v, 0) / samples.length) * 7)
   }
 
+  let motor = null
+  const engine = kind => {
+    if (motor) {
+      const { out, parts } = motor
+      out.gain.setTargetAtTime(0, ctx.currentTime, 0.04)
+      parts.forEach(part => part.stop(ctx.currentTime + 0.3))
+      motor = null
+    }
+    if (!kind || !ready()) return
+    const { notes, chop, cutoff, hiss: breath } = RIDES[kind]
+    const at = ctx.currentTime
+    const out = ctx.createGain()
+    const pulse = ctx.createGain()
+    const filter = ctx.createBiquadFilter()
+    out.gain.setValueAtTime(0.0001, at)
+    out.gain.exponentialRampToValueAtTime(0.2, at + 1.6)
+    pulse.gain.value = 0.6
+    filter.type = 'lowpass'
+    filter.frequency.setValueAtTime(cutoff * 0.6, at)
+    filter.frequency.linearRampToValueAtTime(cutoff * 1.7, at + 4)
+    filter.connect(pulse).connect(out).connect(master)
+    const oscillator = (type, from, to) => {
+      const osc = ctx.createOscillator()
+      osc.type = type
+      osc.frequency.setValueAtTime(from, at)
+      osc.frequency.linearRampToValueAtTime(to, at + 4)
+      osc.start(at)
+      return osc
+    }
+    const parts = notes.map(note => oscillator('sawtooth', note, note * 1.7))
+    parts.forEach(part => part.connect(filter))
+    const chopper = oscillator('square', chop, chop * 1.7)
+    const depth = ctx.createGain()
+    depth.gain.value = 0.38
+    chopper.connect(depth).connect(pulse.gain)
+    const wind = ctx.createBufferSource()
+    wind.buffer = noise
+    wind.loop = true
+    const air = ctx.createGain()
+    air.gain.value = breath * 4
+    wind.connect(air).connect(filter)
+    wind.start(at)
+    motor = { out, parts: [...parts, chopper, wind] }
+    if (kind === 'car') for (const delay of [500, 760]) setTimeout(() => motor && [415, 523].forEach(note => blip(note, note, 0.18, 0.07, 'square')), delay)
+  }
+
   return {
+    engine,
+    whoosh: () => { if (!ready()) return; hiss(ctx.currentTime, 0.6, 0.22, 'bandpass', 1400); blip(900, 240, 0.5, 0.08, 'sawtooth') },
+    boom(size = 1) {
+      if (!ready()) return
+      const at = ctx.currentTime
+      hiss(at, 1.1 * size, 0.55 * size, 'lowpass', 700)
+      hiss(at, 0.16, 0.3 * size, 'highpass', 1800)
+      blip(150, 32, 0.6 * size, 0.55 * size)
+      for (let i = 0; i < 6; i++) hiss(at + 0.25 + Math.random() * 0.8, 0.07, 0.07, 'bandpass', 900 + Math.random() * 2200)
+    },
     unlock, speak, quiet, level, say,
     hop: () => { blip(300, 760, 0.15, 0.1); if (Math.random() < 0.4) say('squeak', 0.1) },
     land: hit => { if (!ready()) return; blip(170, 70, 0.11, 0.13 * hit); hiss(ctx.currentTime, 0.09, 0.05 * hit, 'lowpass', 900) },

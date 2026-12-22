@@ -11,8 +11,8 @@ export const parseKeys = (raw = '') =>
   })
 
 export class ApiError extends Error {
-  constructor(status, retryAfter) {
-    super(`upstream ${status}`)
+  constructor(status, retryAfter, detail = '') {
+    super(`upstream ${status} ${detail}`.trim())
     this.status = status
     this.retryAfter = Number(retryAfter) || 0
   }
@@ -28,19 +28,19 @@ export const keyRing = (keys, { now = Date.now, budget = 45_000 } = {}) => {
   return async task => {
     const started = now()
     const order = keys.map((_, i) => keys[(at + i) % keys.length])
-    const ready = order.filter(({ key }) => (resting.get(key) ?? 0) <= started)
+    const ready = order.filter(({ key, id = key }) => (resting.get(id) ?? 0) <= started)
     let failure = new ApiError(503)
     for (const entry of ready.length ? ready : order) {
       if (now() - started > budget) break
       try {
         const result = await task(entry)
         at = keys.indexOf(entry)
-        resting.delete(entry.key)
+        resting.delete(entry.id ?? entry.key)
         return result
       } catch (error) {
         failure = error
-        resting.set(entry.key, now() + restFor(error))
-        console.warn(`${entry.kind} key #${keys.indexOf(entry) + 1} skipped: ${error.message}`)
+        resting.set(entry.id ?? entry.key, now() + restFor(error))
+        console.warn(`${entry.kind} ${entry.model ?? 'chat'} #${keys.indexOf(entry) + 1} skipped: ${error.message}`)
       }
     }
     throw failure
@@ -54,7 +54,10 @@ export const post = async (url, headers, body, timeout) => {
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(timeout),
   })
-  if (!res.ok) throw new ApiError(res.status, res.headers.get('retry-after'))
+  if (!res.ok) {
+    const [{ error } = {}] = [await res.json().catch(() => ({}))].flat()
+    throw new ApiError(res.status, res.headers.get('retry-after'), String(error?.message ?? '').slice(0, 160))
+  }
   return res.json()
 }
 

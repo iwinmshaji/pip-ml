@@ -16,6 +16,9 @@ const GRAVITY = 5200
 const STEP = 1 / 120
 const GRIP = 864
 const LONELY_AFTER = 180
+const RIDE_EVERY = 240
+const RIDES = ['bike', 'car', 'plane']
+const smooth = t => t * t * (3 - 2 * t)
 
 const EVERYDAY = ['look', 'walk', 'hops', 'curious', 'climb', 'dance', 'walk', 'wave', 'look', 'shake', 'stretch', 'bounce', 'walk']
 const MOODS = {
@@ -54,6 +57,8 @@ export const createBrain = ({ calm = false, sound, emit = () => {}, ledge = () =
   let lastSeen = 0
   let act = null, name = '', wait = 0, gap = 0.6
   let speaking = false, beat = 0
+  let riding = null, gear = null, kick = 0
+  let nextRide = RIDE_EVERY, garage = Math.floor(Math.random() * RIDES.length)
   let mood = MOODS.grape
   let tint = [...mood.tint], rage = 0, frown = 0, wail = 0
 
@@ -79,10 +84,11 @@ export const createBrain = ({ calm = false, sound, emit = () => {}, ledge = () =
     s.roll.t = 0
     zGoal = 1
     roaming = false
-    if (climbing) {
-      climbing = false
-      if (y > 0) fall(0, 0)
-    }
+    if (riding) sound.engine(null)
+    const aloft = climbing || riding
+    climbing = false
+    riding = gear = null
+    if (aloft && y > 0) fall(0, 0)
   }
   const fall = (up, push) => {
     air = true
@@ -242,6 +248,83 @@ export const createBrain = ({ calm = false, sound, emit = () => {}, ledge = () =
       fall(420, 330)
       sound.say('fall')
       yield* crash(7.5)
+    },
+    *bazooka() {
+      s.lean.t = 0.03
+      aim(-0.8, -0.1)
+      sound.say('grr')
+      gear = 'bazooka'
+      arms([10, -8, 0.1], [-40, -4, -0.1])
+      yield 0.9
+      emit('threat')
+      yield 1.5
+      emit('fire')
+      sound.whoosh()
+      kick = 1
+      s.lean.t = 0
+      s.lean.s = 2.4
+      s.tall.v = 0.86
+      s.hairX.s += 900
+      s.leafX.s += 6
+      yield 1.9
+      gear = null
+      s.tilt.t = 0.08
+      arms([-30, -150, -0.2], [30, -150, 0.2])
+      emit('gloat')
+      jump(900)
+      yield* airborne()
+      yield* acts.stomp()
+    },
+    *ride() {
+      nextRide = time + RIDE_EVERY
+      const mark = ledge()
+      if (!mark) return yield* acts.bounce()
+      const kind = RIDES[garage++ % RIDES.length]
+      emit('leave')
+      roaming = true
+      aim(1, 0)
+      yield 0.8
+      const edge = bounds.wallMax + 900
+      yield* travel(edge, 1100)
+      z = zGoal = mark.z
+      yield 0.7
+      gear = kind
+      s.lean.t = s.tilt.t = 0
+      s.mouth.t = 1.05
+      aim(-1, 0.1)
+      arms([-46, -26, 0], [-92, -30, 0])
+      sound.engine(kind)
+      emit('ride', kind)
+      const { x: hx, y: hy } = mark.hit
+      const span = edge - hx
+      const base = 92 * mark.z
+      const cruise = hy + 160
+      const loop = 330 * mark.z * 2
+      const dash = t => {
+        if (t < 0.7) return [edge - span * 0.68 * (t / 0.7), base * (kind === 'car' ? 1 : 0.2) + Math.abs(Math.sin(t * 46)) * 10, Math.sin(t * 60) * 0.02]
+        const u = (t - 0.7) / 0.3
+        return [hx + span * 0.32 * (1 - u), base + (hy - base) * Math.sin(u * Math.PI / 2), 0.62 * (1 - u * 0.8)]
+      }
+      const flight = t => {
+        if (t < 0.45) return [edge - span * 0.55 * (t / 0.45), cruise + Math.sin(t * 20) * 50, Math.sin(t * 20 + 1.6) * 0.1]
+        const mid = edge - span * 0.55
+        const start = cruise + Math.sin(9) * 50
+        if (t < 0.72) {
+          const a = smooth((t - 0.45) / 0.27) * Math.PI * 2
+          return [mid - Math.sin(a) * loop * 0.5, start + (1 - Math.cos(a)) * loop * 0.5, a]
+        }
+        const u = (t - 0.72) / 0.28
+        return [mid + (hx - mid) * u, start + (hy - start) * u * u, -0.42 * u]
+      }
+      riding = { t: 0, length: kind === 'plane' ? 5.2 : 3.4, path: kind === 'plane' ? flight : dash }
+      while (riding.t < 1) yield 0
+      riding = gear = null
+      s.roll.t = s.roll.v
+      sound.engine(null)
+      emit('wreck', kind)
+      fall(900, 520)
+      sound.say('fall')
+      yield* crash(9)
     },
     *tumble() { yield* crash(pick([-1, 1]) * 5) },
     *wave() {
@@ -512,7 +595,7 @@ export const createBrain = ({ calm = false, sound, emit = () => {}, ledge = () =
 
   const bags = new Map(Object.values(MOODS).map(({ idle }) => [idle, bag(idle)]))
   const quiet = bag(['look', 'curious', 'look'])
-  const still = new Set(['look', 'curious', 'listen', 'think', 'sad', 'shy', 'purr', 'cuddle', 'huff', 'dangle'])
+  const still = new Set(['look', 'curious', 'listen', 'think', 'sad', 'shy', 'purr', 'cuddle', 'huff', 'dangle', 'bazooka'])
 
   const play = next => {
     if (held && next !== 'dangle') return
@@ -551,7 +634,8 @@ export const createBrain = ({ calm = false, sound, emit = () => {}, ledge = () =
       gap = between(0.45, 0.9) / force
       return
     }
-    if (!calm && time - lastSeen > LONELY_AFTER) play('lonely')
+    if (!calm && time > nextRide) play('ride')
+    else if (!calm && time - lastSeen > LONELY_AFTER) play('lonely')
     else play((calm ? quiet : bags.get(mood.idle))())
   }
 
@@ -581,6 +665,12 @@ export const createBrain = ({ calm = false, sound, emit = () => {}, ledge = () =
       y = ny
       s.roll.t = clamp(vx * 0.00042, -0.9, 0.9)
       s.hairY.t = clamp(vy * 0.03, -40, 40)
+    } else if (riding) {
+      riding.t = Math.min(1, riding.t + dt / riding.length)
+      const before = x
+      ;[x, y, s.roll.v] = riding.path(riding.t)
+      s.roll.t = s.roll.v
+      vx = (x - before) / dt
     } else if (climbing) {
       y += (rise - y) * Math.min(1, dt * 13)
       if (speed) x += speed * dt
@@ -610,8 +700,9 @@ export const createBrain = ({ calm = false, sound, emit = () => {}, ledge = () =
       }
       moving = pace !== 0
     }
-    if (held || air || climbing) moving = climbing && speed !== 0
-    const drift = held || air ? vx : speed
+    kick *= 1 - Math.min(1, dt * 5)
+    if (held || air || climbing || riding) moving = climbing && speed !== 0
+    const drift = held || air || riding ? vx : speed
     s.hairX.t = clamp(-drift * 0.12, -52, 52) - s.tilt.v * 130 - s.lean.v * 160
     s.leafX.t = clamp(-drift * 0.0005, -0.2, 0.2) - s.tilt.v * 0.6
     s.bow.t = clamp(-drift * 0.0007, -0.3, 0.3)
@@ -627,7 +718,7 @@ export const createBrain = ({ calm = false, sound, emit = () => {}, ledge = () =
     blink += (target - blink) * Math.min(1, dt * (target ? 34 : 20))
   }
 
-  const FIXED = new Set(['think', 'lonely', 'shy', 'sad', 'cry', 'climb', 'tumble', 'huff', 'dangle'])
+  const FIXED = new Set(['think', 'lonely', 'shy', 'sad', 'cry', 'climb', 'tumble', 'huff', 'dangle', 'bazooka', 'ride'])
   let grinNow = 0
   const update = (elapsed, level) => {
     const dt = Math.min(elapsed, 0.05)
@@ -651,7 +742,8 @@ export const createBrain = ({ calm = false, sound, emit = () => {}, ledge = () =
     const tall = clamp(s.tall.v, 0.66, 1.24) + breathe * 0.007
     const tremble = mood.rage ? Math.sin(time * 61) * 1.6 : 0
     return {
-      x, y, z,
+      x, y, z, gear, kick,
+      roll: s.roll.v,
       uniforms: {
         time, tint, rage, frown,
         wind: calm ? 0.4 : 1,
@@ -663,7 +755,7 @@ export const createBrain = ({ calm = false, sound, emit = () => {}, ledge = () =
         foot: air ? [-10, -10] : [s.footL.v + (moving ? pump * 30 : 0), s.footR.v + (moving ? drop * 30 : 0)].map(v => Math.min(v, 44)),
         tilt: s.tilt.v,
         lean: s.lean.v + (moving ? Math.sin(stride * Math.PI) * 0.045 : 0),
-        roll: [s.roll.v, held ? 330 : 760, held ? 0 : 1],
+        roll: [s.roll.v, held ? 330 : 760, held || riding ? 0 : 1],
         hip: s.hip.v,
         breath: breathe * 0.014,
         bow: s.bow.v,
@@ -704,6 +796,7 @@ export const createBrain = ({ calm = false, sound, emit = () => {}, ledge = () =
       air = climbing = false
       vx = vy = 0
       play('dangle')
+      air = false
     },
     drag(gx, gy) { if (held) held = { x: gx, y: gy } },
     drop() {

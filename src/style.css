@@ -37,7 +37,7 @@
   p, dd { text-wrap: pretty; }
   :focus-visible { outline: 3px solid var(--fur); outline-offset: 3px; }
   ::selection { background: var(--fur); color: var(--deep); }
-  svg { width: 1.5rem; height: 1.5rem; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  button svg { width: 1.5rem; height: 1.5rem; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 }
 
 @layer scene {
@@ -69,6 +69,20 @@
   .hello { position: absolute; left: clamp(1rem, 6vw, 6rem); top: 29svh; max-width: 23rem; }
   h1 { font-size: clamp(3.4rem, 7.2vw, 6.4rem); transform-origin: 0 100%; }
 
+  h1 b { display: inline-block; font-weight: inherit; }
+  .word { display: inline-block; white-space: nowrap; }
+  #gear, #gun, .rocket { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
+  #gear svg { position: absolute; width: 1254px; max-width: none; height: 1254px; overflow: visible; display: none; }
+  #gear[data-kind='bike'] .bike, #gear[data-kind='car'] .car, #gear[data-kind='plane'] .plane { display: block; }
+  #gun svg { position: absolute; left: -520px; top: -220px; width: 1040px; max-width: none; height: 440px; overflow: visible; scale: 0; transition: scale 0.32s cubic-bezier(.3, 1.6, .5, 1); }
+  #gun.out svg { scale: 1; }
+  .rocket { z-index: 3; }
+  .rocket svg { position: absolute; left: -44px; top: -33px; width: 110px; height: 66px; }
+  .spin { animation: spin 0.35s linear infinite; }
+  .prop { animation: prop 0.12s linear infinite; }
+  @keyframes spin { to { transform: rotate(-360deg); } }
+  @keyframes prop { 50% { transform: scaleY(0.12); } }
+
   #stage { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 0.35s; }
   .awake #stage { opacity: 1; }
   #pip { position: absolute; left: 0; top: 0; border-radius: 45%; cursor: grab; transform-origin: 50% 100%; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
@@ -85,6 +99,12 @@
   .tear { background: oklch(0.82 0.1 235); border: 2px solid oklch(0.95 0.03 235); border-radius: 0 50% 50% 50%; }
   .puff { background: oklch(0.97 0.01 60); border-radius: 50%; box-shadow: 14px 5px 0 -3px oklch(0.97 0.01 60), -13px 6px 0 -4px oklch(0.97 0.01 60); }
   .star { background: var(--fur-lit); clip-path: polygon(50% 0, 62% 36%, 100% 50%, 62% 64%, 50% 100%, 38% 64%, 0 50%, 38% 36%); }
+  .fire { background: oklch(0.78 0.19 60); border-radius: 50%; box-shadow: 0 0 0 7px oklch(0.66 0.23 35); }
+  .smoke { background: oklch(0.42 0.03 300); border-radius: 50%; box-shadow: 12px 4px 0 -2px oklch(0.42 0.03 300), -11px 5px 0 -3px oklch(0.5 0.03 300); }
+  .flash { background: radial-gradient(closest-side, white 30%, oklch(0.9 0.16 90) 60%, transparent); }
+  #sparks .flash { width: 220px; height: 220px; left: -110px; top: -110px; }
+  .tyre { border: 7px solid #2a1836; border-radius: 50%; background: #f6e7c4; }
+  #sparks .tyre { width: 34px; height: 34px; }
   #sparks .zzz { width: auto; height: auto; font-size: 3.4rem; font-weight: 800; line-height: 1; color: var(--white); }
 
   #bubble {
@@ -146,6 +166,7 @@
   .hair input:checked + span { outline-width: 2.5px; }
   .hair input:focus-visible + span { outline: 3px solid var(--fur); }
 
+  @media (min-width: 1181px) { #pets { bottom: 5rem; } }
   @media (max-width: 1180px) {
     .dock { padding-bottom: 4.5rem; }
   }
