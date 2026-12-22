@@ -22,14 +22,14 @@ export const EXCUSES = {
 
 export const REACTIONS = {
   grape: ['Ahh, classic me again. Hi!', 'happy'],
-  ocean: ['Mmm. Cool and calm, like the lake.', 'shy'],
+  ocean: ['Ahh, che bello! Blue like the lake, sì?', 'shy'],
   pink: ['Look, look! My hair is pink! Am I cute?', 'cuddle'],
-  red: ['Hey! Who said you could touch my hair?! Now I\'m FURIOUS!', 'angry'],
+  red: ['Hey! Who said you could touch my hair?! Hmph! Now I\'m FURIOUS!', 'angry'],
 }
 
 export const GREETINGS = {
   grape: 'Hi! I\'m Pip. Say something to me!',
-  ocean: 'Oh, hello. I\'m Pip. Stay a while?',
+  ocean: 'Ciao! I\'m Pip. Stay a little while, sì?',
   pink: 'Yay! You\'re here!',
   red: 'Oh great. It\'s YOU.',
 }

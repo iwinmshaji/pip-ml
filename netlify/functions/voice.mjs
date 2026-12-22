@@ -5,24 +5,24 @@ const GEMINI_MODELS = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts', 'gem
 
 const TONES = {
   grape: {
-    speechify: ['geffen_32', '+4%', '+10%'],
+    speechify: ['geffen_32', '+4%', '+6%'],
     gemini: [process.env.GEMINI_VOICE || 'Leda', 'sweet, bubbly and playful'],
     groq: ['autumn', 'cheerful'],
   },
   ocean: {
-    speechify: ['imogen_32', '-10%', '+4%'],
-    gemini: ['Aoede', 'calm, dreamy and gentle'],
+    speechify: ['benedetta', '-4%', '+0%', 'it-IT'],
+    gemini: ['Aoede', 'warm, dreamy and melodic, in English with a strong Italian accent'],
     groq: ['diana', 'calm'],
   },
   pink: {
-    speechify: ['geffen_32', '-4%', '+28%'],
+    speechify: ['geffen_32', '-4%', '+12%'],
     gemini: ['Achernar', 'adorable, tender and excited'],
     groq: ['hannah', 'excited'],
   },
   red: {
-    speechify: ['beatrice_32', '+12%', '+2%'],
-    gemini: [process.env.GEMINI_ANGRY_VOICE || 'Kore', 'furious, snappy and dramatic'],
-    groq: ['diana', 'angry'],
+    speechify: ['geffen_32', '+12%', '+14%'],
+    gemini: [process.env.GEMINI_ANGRY_VOICE || 'Leda', 'pouty, huffy and adorably furious'],
+    groq: ['hannah', 'angry'],
   },
 }
 
@@ -61,16 +61,18 @@ export const pieces = (text, limit) =>
     }, []).map(part => part.trim()).filter(Boolean)
 
 const ENGINES = {
-  async speechify({ key }, text, [voice, rate, pitch]) {
+  async speechify({ key }, text, [voice, rate, pitch, accent], act, live) {
     const safe = text.replace(/[&<>]/g, mark => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[mark])
-    const language = LANGUAGES.find(([letters]) => letters.test(text))?.[1]
-    const { audio_data: audio } = await post('https://api.speechify.ai/v1/audio/speech', { authorization: `Bearer ${key}` }, {
+    const language = LANGUAGES.find(([letters]) => letters.test(text))?.[1] ?? accent
+    const request = {
       input: `<speak><prosody rate="${rate}" pitch="${pitch}">${safe}</prosody></speak>`,
       voice_id: voice,
       model: 'simba-3.5',
-      audio_format: 'wav',
       ...language && { language },
-    }, 20_000)
+    }
+    const headers = { authorization: `Bearer ${key}` }
+    if (live) return (await send('https://api.speechify.ai/v1/audio/stream', { ...headers, accept: 'audio/pcm' }, request, 25_000)).body
+    const { audio_data: audio } = await post('https://api.speechify.ai/v1/audio/speech', headers, { ...request, audio_format: 'wav' }, 20_000)
     if (!audio) throw new ApiError(502)
     return Buffer.from(audio, 'base64')
   },
@@ -118,11 +120,11 @@ export default async req => {
   if (typeof text !== 'string' || !text.trim() || text.length > 700 || (shared && !CANNED.has(text))) return fail(400, 'bad_request')
   try {
     const tone = Object.hasOwn(TONES, mood) ? TONES[mood] : TONES.grape
-    const { entry: { kind, model }, wav } = await rotate(async entry => ({ entry, wav: await ENGINES[entry.kind](entry, text, tone[entry.kind], act) }))
+    const { entry: { kind, model }, audio } = await rotate(async entry => ({ entry, audio: await ENGINES[entry.kind](entry, text, tone[entry.kind], act, !shared) }))
     const keep = kind === voices[0].kind ? 604_800 : 600
-    return new Response(wav, {
+    return new Response(audio, {
       headers: {
-        'content-type': 'audio/wav',
+        'content-type': Buffer.isBuffer(audio) ? 'audio/wav' : 'audio/l16',
         'x-voice-model': model,
         ...shared
           ? { 'cache-control': `public, max-age=${keep}`, 'netlify-cdn-cache-control': `public, durable, max-age=${keep}`, 'netlify-vary': 'query' }

@@ -44,9 +44,9 @@ const MALE = /\b(male|david|mark|guy|ravi|prabhat|madhur|midhun|daniel|george|ja
 const SCRIPTS = [[/[\u0D00-\u0D7F]/, 'ml'], [/[\u0900-\u097F]/, 'hi'], [/[\u0B80-\u0BFF]/, 'ta'], [/[\u0C00-\u0C7F]/, 'te'], [/[\u0C80-\u0CFF]/, 'kn'], [/[\u3040-\u30FF]/, 'ja'], [/[\u0600-\u06FF]/, 'ar']]
 
 const MOODS = {
-  red: { key: 0.72, rate: 1.05, pitch: 1.05, pace: 1.16 },
+  red: { key: 1, rate: 1.1, pitch: 1.5, pace: 1.16 },
   ocean: { key: 0.9, rate: 1.03, pitch: 1.2, pace: 0.92 },
-  pink: { key: 1.2, rate: 1.17, pitch: 1.75, pace: 1 },
+  pink: { key: 1.2, rate: 1.14, pitch: 1.75, pace: 1 },
 }
 const EVEN = { key: 1, rate: 1.1, pitch: 1.45, pace: 1.04 }
 
@@ -141,7 +141,7 @@ export const createSound = (Context = window.AudioContext, onWake = () => {}) =>
   }
 
   const say = (line, volume = 0.16) => {
-    if (!ready() || source || faking) return
+    if (!ready() || source || faking || chatter) return
     if (line === 'snore') {
       hiss(ctx.currentTime, 0.9, 0.05, 'lowpass', 520, voice)
       hiss(ctx.currentTime + 1.1, 0.7, 0.03, 'bandpass', 1500, voice)
@@ -238,16 +238,59 @@ export const createSound = (Context = window.AudioContext, onWake = () => {}) =>
     synth.speak(line)
   })
 
+  const live = async (body, onStart, mine) => {
+    const reader = body.getReader()
+    const stage = chatter = ctx.createGain()
+    stage.connect(voice)
+    let bytes = new Uint8Array(0), at = 0, open = true
+    while (open) {
+      const { value, done } = await reader.read().catch(error => {
+        if (at) return { done: true }
+        throw error
+      })
+      if (mine !== turn) return reader.cancel()
+      open = !done
+      if (value) {
+        const joined = new Uint8Array(bytes.length + value.length)
+        joined.set(bytes)
+        joined.set(value, bytes.length)
+        bytes = joined
+      }
+      if (bytes.length < 2 || (open && bytes.length < (at ? 9600 : 7200))) continue
+      const count = bytes.length >> 1
+      const view = new DataView(bytes.buffer, bytes.byteOffset)
+      const clip = ctx.createBuffer(1, count, 24_000)
+      const wave = clip.getChannelData(0)
+      for (let i = 0; i < count; i++) wave[i] = view.getInt16(i * 2, true) / 32768
+      bytes = bytes.slice(count * 2)
+      const part = ctx.createBufferSource()
+      part.buffer = clip
+      part.playbackRate.value = tone.rate
+      part.connect(stage)
+      if (!at) onStart()
+      at = Math.max(at, ctx.currentTime + 0.03)
+      part.start(at)
+      at += clip.duration / tone.rate
+    }
+    if (!at) throw new Error('empty voice')
+    await new Promise(done => {
+      const timer = setTimeout(done, (at - ctx.currentTime) * 1000)
+      finish = () => { clearTimeout(timer); done() }
+    })
+    if (mine === turn) chatter = null
+  }
+
   const recorded = new Map()
-  const fetchVoice = async (text, act) => {
+  const fetchVoice = async (text, act, onStart, mine) => {
     const id = `${mood} ${act} ${text}`
     if (recorded.has(id)) return recorded.get(id)
     const words = { text, mood, act }
     const signal = AbortSignal.timeout(45_000)
     const res = await (CANNED.has(text)
-      ? fetch(`/api/voice?${new URLSearchParams({ ...words, v: 2 })}`, { signal })
+      ? fetch(`/api/voice?${new URLSearchParams({ ...words, v: 3 })}`, { signal })
       : fetch('/api/voice', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(words), signal }))
     if (!res.ok) throw new Error(`voice ${res.status}`)
+    if (res.headers.get('content-type')?.includes('l16')) return live(res.body, onStart, mine)
     const buffer = await ctx.decodeAudioData(await res.arrayBuffer())
     if (CANNED.has(text)) recorded.set(id, buffer)
     return buffer
@@ -264,8 +307,8 @@ export const createSound = (Context = window.AudioContext, onWake = () => {}) =>
       return pretend(reading)
     }
     try {
-      const buffer = await fetchVoice(text, act)
-      if (mine !== turn) return
+      const buffer = await fetchVoice(text, act, onStart, mine)
+      if (mine !== turn || !buffer) return
       onStart()
       await new Promise(done => {
         finish = done
@@ -281,7 +324,7 @@ export const createSound = (Context = window.AudioContext, onWake = () => {}) =>
       await casting()
       if (mine !== turn) return
       onStart()
-      if (!await device(text) && mine === turn) await babble(text)
+      if (!await device(text) && mine === turn) await babble(text).finally(() => { if (mine === turn) chatter = null })
     }
   }
 

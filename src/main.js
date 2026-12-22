@@ -425,9 +425,18 @@ let turn = 0
 const perform = async (text, act = 'curious') => {
   const mine = ++turn
   busy = true
-  show(text)
+  let shown = false
+  const reveal = () => {
+    if (shown || mine !== turn) return
+    shown = true
+    show(text)
+  }
+  if (!bubble.classList.contains('on')) show('…')
+  const patience = setTimeout(reveal, 4000)
   await sound.speak(text, act, () => {
     if (mine !== turn) return
+    clearTimeout(patience)
+    reveal()
     brain.stop()
     brain.play(act)
     brain.talk(true)
@@ -533,7 +542,11 @@ const fortune = bag(FORTUNES)
 $('.asks').addEventListener('click', ({ target }) => {
   const { ask: question, act } = target.dataset
   if (question) ask(question)
-  else if (act === 'fortune') perform(fortune(), 'curious')
+  else if (act === 'fortune') {
+    show('Let me see…')
+    brain.play('think')
+    perform(fortune(), 'curious')
+  }
   else if (act) {
     interrupt()
     if (act === 'climb' && fallen) {
@@ -561,6 +574,8 @@ wear(brain.moods.includes(saved) ? saved : 'grape')
 $('.hair').addEventListener('change', ({ target }) => {
   wear(target.value)
   rebuild()
+  show('…')
+  brain.play('shake')
   perform(...REACTIONS[target.value])
 })
 

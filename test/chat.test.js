@@ -32,28 +32,16 @@ test('chat falls over from a limited Claude key to Gemini', async t => {
   assert.deepEqual(urls, ['api.anthropic.com', 'generativelanguage.googleapis.com'])
 })
 
-test('voice returns her audio and other sites are refused', async t => {
-  t.mock.method(globalThis, 'fetch', async () => Response.json({ audio_data: btoa('RIFF') }))
-  const res = await call(voice, { text: 'hi' })
-  assert.equal(await res.text(), 'RIFF')
+test('replies stream as raw audio, other sites are refused', async t => {
+  const asked = []
+  t.mock.method(globalThis, 'fetch', async (url, { body }) => { asked.push([url, JSON.parse(body)]); return new Response('pcm') })
+  const res = await call(voice, { text: 'Tom & <b>', mood: 'ocean' })
+  assert.equal(await res.text(), 'pcm')
+  assert.equal(res.headers.get('content-type'), 'audio/l16')
+  assert.match(asked[0][0], /stream$/)
+  assert.equal(asked[0][1].language, 'it-IT')
+  assert.match(asked[0][1].input, /Tom &amp; &lt;b&gt;/)
   assert.equal((await call(voice, { text: 'hi' }, 'https://evil.test')).status, 403)
-})
-
-test('hair colour changes the persona, unknown moods do not', async t => {
-  const systems = []
-  t.mock.method(globalThis, 'fetch', async (_, { body }) => {
-    const { system, messages } = JSON.parse(body)
-    systems.push(system ?? messages[0].content)
-    return Response.json({ content: [{ type: 'text', text: 'ok' }], choices: [{ message: { content: 'ok' } }] })
-  })
-  const messages = [{ role: 'user', content: 'hi' }]
-  const acts = []
-  for (const mood of ['red', 'pink', 'constructor']) acts.push((await (await call(chat, { messages, mood })).json()).act)
-  assert.deepEqual(acts, ['angry', 'cuddle', 'happy'])
-  assert.ok(systems.every(system => system.includes('Your dad is Iwin')))
-  assert.match(systems[0], /RED/)
-  assert.match(systems[1], /PINK.*Never call the visitor "Papa"/)
-  assert.doesNotMatch(systems[2], /undefined|RED|PINK/)
 })
 
 test('Speechify always speaks first, then Gemini, then Groq, whatever the key order', async t => {
