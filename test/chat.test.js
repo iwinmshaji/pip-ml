@@ -34,12 +34,17 @@ test('chat falls over from a limited Claude key to Gemini', async t => {
 
 test('replies stream as raw audio, other sites are refused', async t => {
   const asked = []
-  t.mock.method(globalThis, 'fetch', async (url, { body }) => { asked.push([url, JSON.parse(body)]); return new Response('pcm') })
+  t.mock.method(globalThis, 'fetch', async (url, { body }) => {
+    if (!body) return Response.json({ has_more: false, voices: [{ id: 'marco', gender: 'male', locale: 'it-IT' }, { id: 'lia', gender: 'female', locale: 'it-IT', staff_pick_rank: 4 }, { id: 'giulia', gender: 'female', locale: 'it-IT', staff_pick_rank: 1 }] })
+    asked.push([url, JSON.parse(body)])
+    return new Response('pcm')
+  })
   const res = await call(voice, { text: 'Tom & <b>', mood: 'ocean' })
   assert.equal(await res.text(), 'pcm')
   assert.equal(res.headers.get('content-type'), 'audio/l16')
   assert.match(asked[0][0], /stream$/)
   assert.equal(asked[0][1].language, 'it-IT')
+  assert.equal(asked[0][1].voice_id, 'giulia')
   assert.match(asked[0][1].input, /Tom &amp; &lt;b&gt;/)
   assert.equal((await call(voice, { text: 'hi' }, 'https://evil.test')).status, 403)
 })

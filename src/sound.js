@@ -44,11 +44,11 @@ const MALE = /\b(male|david|mark|guy|ravi|prabhat|madhur|midhun|daniel|george|ja
 const SCRIPTS = [[/[\u0D00-\u0D7F]/, 'ml'], [/[\u0900-\u097F]/, 'hi'], [/[\u0B80-\u0BFF]/, 'ta'], [/[\u0C00-\u0C7F]/, 'te'], [/[\u0C80-\u0CFF]/, 'kn'], [/[\u3040-\u30FF]/, 'ja'], [/[\u0600-\u06FF]/, 'ar']]
 
 const MOODS = {
-  red: { key: 1, rate: 1.1, pitch: 1.5, pace: 1.16 },
-  ocean: { key: 0.9, rate: 1.03, pitch: 1.2, pace: 0.92 },
-  pink: { key: 1.2, rate: 1.14, pitch: 1.75, pace: 1 },
+  red: { key: 1, rate: 1.24, pitch: 1.5, pace: 1.16 },
+  ocean: { key: 0.9, rate: 1.12, pitch: 1.2, pace: 0.92 },
+  pink: { key: 1.2, rate: 1.28, pitch: 1.75, pace: 1 },
 }
-const EVEN = { key: 1, rate: 1.1, pitch: 1.45, pace: 1.04 }
+const EVEN = { key: 1, rate: 1.22, pitch: 1.45, pace: 1.04 }
 
 export const createSound = (Context = window.AudioContext, onWake = () => {}) => {
   let ctx, master, voice, meter, samples, noise
@@ -287,7 +287,7 @@ export const createSound = (Context = window.AudioContext, onWake = () => {}) =>
     const words = { text, mood, act }
     const signal = AbortSignal.timeout(45_000)
     const res = await (CANNED.has(text)
-      ? fetch(`/api/voice?${new URLSearchParams({ ...words, v: 3 })}`, { signal })
+      ? fetch(`/api/voice?${new URLSearchParams({ ...words, v: 4 })}`, { signal })
       : fetch('/api/voice', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(words), signal }))
     if (!res.ok) throw new Error(`voice ${res.status}`)
     if (res.headers.get('content-type')?.includes('l16')) return live(res.body, onStart, mine)

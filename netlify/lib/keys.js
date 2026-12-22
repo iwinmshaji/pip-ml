@@ -21,7 +21,7 @@ export class ApiError extends Error {
 }
 
 const restFor = ({ status, retryAfter }) =>
-  1000 * (retryAfter || (status === 429 ? 60 : [401, 402, 403].includes(status) ? 1800 : 20))
+  1000 * (retryAfter || (status === 429 ? 60 : [404, 415].includes(status) ? 1 : [401, 402, 403].includes(status) ? 1800 : 20))
 
 export const keyRing = (keys, { now = Date.now, budget = 45_000, sticky = true } = {}) => {
   // shortcut: position lives in one warm instance, move to Netlify Blobs if traffic spans many

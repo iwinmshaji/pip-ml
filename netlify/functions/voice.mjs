@@ -5,22 +5,22 @@ const GEMINI_MODELS = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts', 'gem
 
 const TONES = {
   grape: {
-    speechify: ['geffen_32', '+4%', '+6%'],
+    speechify: ['geffen_32', '-8%', '+18%'],
     gemini: [process.env.GEMINI_VOICE || 'Leda', 'sweet, bubbly and playful'],
     groq: ['autumn', 'cheerful'],
   },
   ocean: {
-    speechify: ['benedetta', '-4%', '+0%', 'it-IT'],
+    speechify: ['', '-8%', '+8%', 'it-IT'],
     gemini: ['Aoede', 'warm, dreamy and melodic, in English with a strong Italian accent'],
     groq: ['diana', 'calm'],
   },
   pink: {
-    speechify: ['geffen_32', '-4%', '+12%'],
+    speechify: ['geffen_32', '-14%', '+26%'],
     gemini: ['Achernar', 'adorable, tender and excited'],
     groq: ['hannah', 'excited'],
   },
   red: {
-    speechify: ['geffen_32', '+12%', '+14%'],
+    speechify: ['geffen_32', '+2%', '+22%'],
     gemini: [process.env.GEMINI_ANGRY_VOICE || 'Leda', 'pouty, huffy and adorably furious'],
     groq: ['hannah', 'angry'],
   },
@@ -60,13 +60,27 @@ export const pieces = (text, limit) =>
       return list
     }, []).map(part => part.trim()).filter(Boolean)
 
+const natives = new Map()
+const nativeVoice = async (key, locale) => {
+  if (natives.has(locale)) return natives.get(locale)
+  const query = new URLSearchParams({ locale: locale.slice(0, 2), gender: 'female', model: 'simba-3.5', limit: 200 })
+  const res = await fetch(`https://api.speechify.ai/v1/voices?${query}`, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(5000) })
+  if (!res.ok) throw new ApiError(res.status)
+  const body = await res.json()
+  const [best] = (Array.isArray(body) ? body : Object.values(body).find(Array.isArray) ?? [])
+    .filter(({ gender, locale: from }) => gender === 'female' && from?.toLowerCase().startsWith(locale.slice(0, 2)))
+    .sort((a, b) => (a.staff_pick_rank ?? 999) - (b.staff_pick_rank ?? 999))
+  if (best) natives.set(locale, best.id)
+  return best?.id
+}
+
 const ENGINES = {
   async speechify({ key }, text, [voice, rate, pitch, accent], act, live) {
     const safe = text.replace(/[&<>]/g, mark => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[mark])
     const language = LANGUAGES.find(([letters]) => letters.test(text))?.[1] ?? accent
     const request = {
       input: `<speak><prosody rate="${rate}" pitch="${pitch}">${safe}</prosody></speak>`,
-      voice_id: voice,
+      voice_id: voice || await nativeVoice(key, accent).catch(() => null) || 'geffen_32',
       model: 'simba-3.5',
       ...language && { language },
     }
