@@ -12,6 +12,13 @@ const LINES = {
   yawn: [[480, 700, 'u', 'a', 0.5], [700, 360, 'a', 'u', 0.62]],
   brr: [[660, 720, 'u', 'u', 0.42, 30]],
   hmm: [[430, 520, 'u', 'u', 0.34]],
+  sob: [[640, 500, 'a', 'u', 0.2, 11], [560, 400, 'a', 'u', 0.3, 11]],
+  grr: [[250, 215, 'o', 'a', 0.55, 34]],
+  hmph: [[470, 300, 'u', 'o', 0.2]],
+  hup: [[520, 740, 'u', 'a', 0.13]],
+  oof: [[560, 260, 'o', 'u', 0.24]],
+  fall: [[1150, 480, 'i', 'a', 0.62, 9]],
+  whee: [[640, 1250, 'u', 'i', 0.42]],
   mew: [[700, 960, 'i', 'a', 0.16], [960, 620, 'a', 'u', 0.22]],
 }
 
@@ -21,9 +28,16 @@ const FEMALE = /ana|aria|jenny|zira|samantha|female|heera|neerja|swara|sobhana|p
 const MALE = /\bmale|david|mark|guy|ravi|prabhat|madhur|midhun|daniel|george|james|ryan|brian|andrew|christopher|eric|roger|steffan|alex|fred|rishi/i
 const SCRIPTS = [[/[\u0D00-\u0D7F]/, 'ml'], [/[\u0900-\u097F]/, 'hi'], [/[\u0B80-\u0BFF]/, 'ta'], [/[\u0C00-\u0C7F]/, 'te'], [/[\u0C80-\u0CFF]/, 'kn'], [/[\u3040-\u30FF]/, 'ja'], [/[\u0600-\u06FF]/, 'ar']]
 
+const MOODS = {
+  red: { key: 0.72, rate: 0.97, pitch: 0.95, pace: 1.18 },
+  pink: { key: 1.2, rate: 1.13, pitch: 1.8, pace: 1.02 },
+}
+const EVEN = { key: 1, rate: 1.05, pitch: 1.45, pace: 1.04 }
+
 export const createSound = (Context = window.AudioContext) => {
   let ctx, master, voice, meter, samples, noise
   let muted = false
+  let mood = 'grape', tone = EVEN
   let source = null, finish = null, faking = false, turn = 0
 
   const unlock = () => {
@@ -69,16 +83,16 @@ export const createSound = (Context = window.AudioContext) => {
   const syllable = (at, [from, to, open, close, length, flutter = 7], volume, key) => {
     const out = env(at, length, volume, 0.022)
     out.connect(voice)
-    const tone = ctx.createOscillator()
+    const reed = ctx.createOscillator()
     const body = ctx.createOscillator()
-    tone.type = 'sawtooth'
+    reed.type = 'sawtooth'
     body.type = 'sine'
     const wobble = ctx.createOscillator()
     const depth = ctx.createGain()
     wobble.frequency.value = flutter
     depth.gain.value = flutter > 20 ? 90 : 14
     wobble.connect(depth)
-    for (const osc of [tone, body]) {
+    for (const osc of [reed, body]) {
       depth.connect(osc.frequency)
       osc.frequency.setValueAtTime(from * key, at)
       osc.frequency.exponentialRampToValueAtTime(to * key, at + length * 0.6)
@@ -95,9 +109,9 @@ export const createSound = (Context = window.AudioContext) => {
       formant.frequency.linearRampToValueAtTime(VOWELS[close][i], at + length * 0.7)
       const gain = ctx.createGain()
       gain.gain.value = i ? 0.45 : 0.9
-      tone.connect(formant).connect(gain).connect(out)
+      reed.connect(formant).connect(gain).connect(out)
     })
-    for (const osc of [tone, body, wobble]) {
+    for (const osc of [reed, body, wobble]) {
       osc.start(at)
       osc.stop(at + length + 0.03)
     }
@@ -110,7 +124,7 @@ export const createSound = (Context = window.AudioContext) => {
       hiss(ctx.currentTime + 1.1, 0.7, 0.03, 'bandpass', 1500, voice)
       return
     }
-    const key = 0.94 + Math.random() * 0.14
+    const key = (0.94 + Math.random() * 0.14) * tone.key
     let at = ctx.currentTime + 0.01
     for (const part of LINES[line]) {
       syllable(at, part, volume, key)
@@ -154,8 +168,8 @@ export const createSound = (Context = window.AudioContext) => {
     const line = new SpeechSynthesisUtterance(text)
     line.voice = voices.find(v => FEMALE.test(v.name)) ?? voices.find(v => !MALE.test(v.name)) ?? voices[0] ?? null
     line.lang = line.voice?.lang ?? lang
-    line.pitch = 1.45
-    line.rate = 1.04
+    line.pitch = tone.pitch
+    line.rate = tone.pace
     let started = false
     const end = ok => { faking = false; clearTimeout(guard); done(ok) }
     const guard = setTimeout(() => { if (!started) { synth.cancel(); end(false) } }, 2500)
@@ -178,7 +192,7 @@ export const createSound = (Context = window.AudioContext) => {
       const res = await fetch('/api/voice', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, mood }),
         signal: AbortSignal.timeout(28_000),
       })
       if (!res.ok) throw new Error(res.status)
@@ -189,7 +203,7 @@ export const createSound = (Context = window.AudioContext) => {
         finish = done
         source = ctx.createBufferSource()
         source.buffer = buffer
-        source.playbackRate.value = 1.05
+        source.playbackRate.value = tone.rate
         source.connect(voice)
         source.onended = () => { if (mine === turn) source = null; done() }
         source.start()
@@ -217,6 +231,7 @@ export const createSound = (Context = window.AudioContext) => {
     land: hit => { if (!ready()) return; blip(170, 70, 0.11, 0.13 * hit); hiss(ctx.currentTime, 0.09, 0.05 * hit, 'lowpass', 900) },
     step: odd => { if (!ready()) return; hiss(ctx.currentTime, 0.05, 0.045, 'bandpass', odd ? 1300 : 1050) },
     note: i => blip(523 * 2 ** (TUNE[i % TUNE.length] / 12), 525 * 2 ** (TUNE[i % TUNE.length] / 12), 0.2, 0.06, 'triangle'),
+    feel(next) { mood = next; tone = MOODS[next] ?? EVEN },
     mute(value) {
       muted = value
       if (value) window.speechSynthesis?.cancel()

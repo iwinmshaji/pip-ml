@@ -14,34 +14,48 @@ const spring = (k, d, v = 0) => ({
 
 const GRAVITY = 5200
 const STEP = 1 / 120
+const GRIP = 864
+const LONELY_AFTER = 180
 
-export const createBrain = ({ calm = false, sound, onLand = () => {} }) => {
+const EVERYDAY = ['look', 'walk', 'hops', 'curious', 'climb', 'dance', 'walk', 'wave', 'look', 'shake', 'stretch', 'bounce', 'walk']
+const MOODS = {
+  grape: { tint: [0.5, 0.28, 0.8, 0], idle: EVERYDAY },
+  ocean: { tint: [0.1, 0.42, 0.88, 1], idle: EVERYDAY },
+  red: { tint: [0.88, 0.07, 0.1, 1], rage: 1, idle: ['stomp', 'huff', 'walk', 'look', 'stomp', 'hops', 'huff', 'climb', 'shake', 'walk'], swap: { poke: 'stomp', purr: 'huff', happy: 'huff', wave: 'huff' } },
+  pink: { tint: [1, 0.47, 0.72, 1], idle: ['cuddle', 'giggle', 'walk', 'shy', 'dance', 'wave', 'cuddle', 'hops', 'climb', 'look', 'walk'], swap: { poke: 'cuddle' } },
+}
+
+export const createBrain = ({ calm = false, sound, emit = () => {}, ledge = () => null }) => {
   const s = {
     gazeX: spring(420, 34), gazeY: spring(420, 34),
     turnX: spring(90, 15), turnY: spring(90, 15),
     tilt: spring(110, 12), headX: spring(130, 14), headY: spring(130, 14),
-    lean: spring(120, 13), hip: spring(150, 13),
+    lean: spring(120, 13), hip: spring(150, 13), roll: spring(170, 17),
     tall: spring(320, 15, 1),
     hairX: spring(60, 6.5), hairY: spring(75, 7.5),
     leafX: spring(95, 6.5), leafY: spring(110, 8),
     bow: spring(80, 6),
     armLX: spring(190, 17), armLY: spring(190, 17), armLA: spring(190, 17),
     armRX: spring(190, 17), armRY: spring(190, 17), armRA: spring(190, 17),
+    footL: spring(500, 34), footR: spring(500, 34),
     mouth: spring(900, 48, 0.55),
   }
   const all = Object.values(s)
-  const bounds = { min: -200, max: 200 }
+  const bounds = { min: -200, max: 200, wallMin: -600, wallMax: 600 }
 
   let time = 0
-  let x = 0, y = 0, vx = 0, vy = 0
-  let air = false
+  let x = 0, y = 0, z = 1, vx = 0, vy = 0
+  let zGoal = 1, rise = 0, peak = 0
+  let air = false, climbing = false, roaming = false
+  let held = null, spinning = 0
   let speed = 0, goal = 0, stride = 0
   let blink = 0, shut = 0, grin = 0, nextBlink = 1.5
   let look = null, lookUntil = 0
   let lastSeen = 0
   let act = null, name = '', wait = 0, gap = 0.6
   let speaking = false, beat = 0
-  let hue = 0, hueGoal = 0
+  let mood = MOODS.grape
+  let tint = [...mood.tint], rage = 0, frown = 0, wail = 0
 
   const aim = (gx, gy) => {
     s.gazeX.t = gx * 13
@@ -56,25 +70,85 @@ export const createBrain = ({ calm = false, sound, onLand = () => {} }) => {
   const REST = [0, 0, 0]
   const rest = () => {
     arms(REST, REST)
-    s.tilt.t = s.headX.t = s.headY.t = s.lean.t = s.hip.t = s.leafY.t = 0
+    s.tilt.t = s.headX.t = s.headY.t = s.lean.t = s.hip.t = s.leafY.t = s.footL.t = s.footR.t = 0
     s.tall.t = 1
-    s.mouth.t = 0.55
-    shut = grin = 0
-    speed = 0
+    s.mouth.t = mood.rage ? 0.35 : 0.55
+    shut = grin = wail = 0
+    speed = spinning = 0
+    s.roll.v -= Math.round(s.roll.v / (Math.PI * 2)) * Math.PI * 2
+    s.roll.t = 0
+    zGoal = 1
+    roaming = false
+    if (climbing) {
+      climbing = false
+      if (y > 0) fall(0, 0)
+    }
+  }
+  const fall = (up, push) => {
+    air = true
+    peak = y
+    vy = up
+    vx = push
   }
   const jump = (power, push = 0) => {
-    if (air) return
-    air = true
-    vy = power
-    vx = push
+    if (air || held) return
+    fall(power, push)
     s.tall.v = 0.86
     s.tall.s = 5
   }
-  const airborne = () => air
-  const spot = () => between(bounds.min, bounds.max)
-  const far = () => {
+  const spot = () => {
     const mid = (bounds.min + bounds.max) / 2
     return x > mid ? between(bounds.min, mid) : between(mid, bounds.max)
+  }
+  const airborne = function* () { while (air) yield 0 }
+  const travel = function* (to, pace) {
+    goal = to
+    const way = Math.sign(goal - x)
+    if (!way) return
+    speed = way * pace
+    while (Math.sign(goal - x) === way) yield 0
+    speed = 0
+    x = goal
+  }
+  const weep = function* (seconds) {
+    wail = 1
+    shut = 1
+    s.headY.t = 14
+    s.leafY.t = -0.35
+    arms([34, -96, 0.1], [-34, -90, -0.1])
+    for (let i = 0; i < seconds / 0.2; i++) {
+      emit('tear')
+      if (i % 4 === 0) sound.say('sob')
+      s.mouth.t = i % 4 < 2 ? 1 : 0.35
+      s.tall.v = i % 2 ? 0.985 : 1.01
+      yield 0.2
+    }
+    wail = 0
+  }
+  const crash = function* (spin) {
+    arms([-60, -150, -0.4], [60, -150, 0.4])
+    s.mouth.t = 1.2
+    s.leafY.t = 0.45
+    aim(0, 0.9)
+    spinning = spin
+    while (air) yield 0
+    spinning = 0
+    s.roll.v -= Math.round(s.roll.v / (Math.PI * 2)) * Math.PI * 2
+    s.roll.t = Math.sign(spin) * 1.45
+    s.roll.s *= 0.3
+    s.leafY.t = 0
+    arms([-30, 20, 0], [30, 20, 0])
+    shut = 1
+    s.mouth.t = 0.4
+    emit('crash')
+    sound.say('oof')
+    yield 1.5
+    s.roll.t = 0
+    zGoal = 1
+    roaming = false
+    s.tall.v = 1.08
+    yield 0.45
+    yield* acts.shake()
   }
 
   const acts = {
@@ -87,22 +161,19 @@ export const createBrain = ({ calm = false, sound, onLand = () => {} }) => {
       }
     },
     *walk() {
-      goal = far()
-      const way = Math.sign(goal - x)
+      const to = spot()
+      const way = Math.sign(to - x)
       aim(way * 0.9, 0.1)
       s.lean.t = way * 0.035
       yield 0.2
-      speed = way * 250
-      while (Math.sign(goal - x) === way) yield 0
-      speed = 0
+      yield* travel(to, mood.rage ? 380 : 250)
       s.lean.t = 0
       s.lean.s = way * 0.5
       yield 0.3
     },
     *hops() {
       const count = 2 + Math.floor(Math.random() * 3)
-      const target = far()
-      const push = (target - x) / count / 0.48
+      const push = (spot() - x) / count / 0.48
       aim(Math.sign(push) * 0.8, -0.1)
       for (let i = 0; i < count; i++) {
         s.tall.t = 0.86
@@ -110,10 +181,69 @@ export const createBrain = ({ calm = false, sound, onLand = () => {} }) => {
         s.tall.t = 1
         jump(1250, push)
         sound.hop()
-        while (airborne()) yield 0
+        yield* airborne()
         yield 0.07
       }
     },
+    *climb() {
+      const top = ledge()
+      if (!top) return yield* acts.bounce()
+      roaming = true
+      zGoal = top.z
+      aim(Math.sign(top.wall - x), -0.4)
+      yield* travel(top.wall, Math.max(260, Math.abs(top.wall - x) / 2.2))
+      while (Math.abs(z - top.z) > 0.015) yield 0
+      aim(-0.4, -1)
+      s.tilt.t = -0.1
+      sound.say('ask')
+      yield 0.7
+      climbing = true
+      rise = 0
+      for (let i = 0; rise < top.y; i++) {
+        const left = i % 2
+        rise = Math.min(top.y, rise + top.y / 7)
+        arms(left ? [-26, -190, -0.2] : [0, -50, 0], left ? [0, -50, 0] : [26, -190, 0.2])
+        s.lean.t = left ? -0.09 : 0.09
+        s.tilt.t = left ? 0.1 : -0.1
+        s.footL.t = left ? 0 : 42
+        s.footR.t = left ? 42 : 0
+        s.tall.v = 1.09
+        emit('grip')
+        sound.step(left)
+        if (i % 3 === 1) sound.say('hup')
+        while (rise - y > 2) yield 0
+        yield 0.1
+      }
+      s.footL.t = s.footR.t = s.tilt.t = s.lean.t = 0
+      arms(REST, REST)
+      yield* travel(top.stand, 300)
+      emit('top')
+      shut = grin = 1
+      arms([-40, -190, -0.3], [40, -190, 0.3])
+      sound.say('yay')
+      for (let i = 0; i < 4; i++) {
+        s.tall.v = i % 2 ? 1.05 : 0.93
+        yield 0.2
+      }
+      shut = grin = 0
+      arms(REST, REST)
+      aim(0.6, 0.3)
+      yield between(0.8, 2)
+      emit('wobble')
+      aim(0, 1)
+      sound.say('oh')
+      for (let i = 0; i < 8; i++) {
+        s.lean.t = (i % 2 ? 1 : -1) * (0.06 + i * 0.022)
+        arms([-50, i % 2 ? -150 : -40, 0], [50, i % 2 ? -40 : -150, 0])
+        yield 0.15
+      }
+      s.lean.t = 0
+      climbing = false
+      fall(420, 330)
+      sound.say('fall')
+      yield* crash(7.5)
+    },
+    *tumble() { yield* crash(pick([-1, 1]) * 5) },
     *wave() {
       aim(0, 0)
       s.tilt.t = 0.09
@@ -140,7 +270,7 @@ export const createBrain = ({ calm = false, sound, onLand = () => {} }) => {
       }
       jump(1300)
       sound.say('yay')
-      while (airborne()) yield 0
+      yield* airborne()
     },
     *shake() {
       shut = 1
@@ -182,37 +312,113 @@ export const createBrain = ({ calm = false, sound, onLand = () => {} }) => {
       for (let i = 0; i < 3; i++) {
         jump(920)
         sound.hop()
-        while (airborne()) yield 0
+        yield* airborne()
         yield 0.04
       }
     },
-    *nap() {
-      s.tilt.t = 0.11
-      s.headY.t = 14
-      s.tall.t = 0.95
-      s.leafY.t = -0.2
+    *stomp() {
+      aim(0, 0.15)
+      arms([-14, 34, 0.2], [14, 34, -0.2])
+      sound.say('grr')
+      for (let i = 0; i < 7; i++) {
+        const foot = i % 2 ? s.footL : s.footR
+        foot.t = 44
+        s.lean.t = i % 2 ? 0.06 : -0.06
+        yield 0.11
+        foot.t = 0
+        s.tall.v = 0.93
+        s.hairY.s -= 150
+        sound.land(0.7)
+        if (i % 2) emit('puff')
+        yield 0.09
+      }
+      yield 0.3
+    },
+    *huff() {
+      const way = pick([-1, 1])
+      aim(way, -0.5)
+      s.tilt.t = way * 0.1
+      s.headY.t = -6
+      arms([92, 14, 0.2], [-92, 30, -0.2])
+      sound.say('hmph')
+      emit('puff')
+      yield 1.1
+      emit('puff')
+      yield 0.8
+    },
+    *cuddle() {
+      shut = grin = 1
+      arms([18, -118, 0.1], [-14, -112, -0.1])
+      sound.say('mew')
+      emit('heart')
+      for (let i = 0; i < 6; i++) {
+        s.tilt.t = i % 2 ? 0.12 : -0.12
+        s.hip.t = i % 2 ? 16 : -16
+        yield 0.24
+      }
+    },
+    *lonely() {
+      emit('lonely')
+      wail = 1
+      s.mouth.t = 0.2
+      s.headY.t = 10
+      s.leafY.t = -0.3
+      for (const way of [-1, 1, 0]) {
+        aim(way, way ? 0.1 : 0.9)
+        yield 1.5
+      }
+      emit('crying')
+      yield* weep(9)
+      emit('tired')
+      rest()
+      yield* acts.stretch()
+      s.tilt.t = 0.13
+      s.headY.t = 18
+      s.tall.t = 0.93
+      s.leafY.t = -0.25
       s.mouth.t = 0.1
       shut = 1
       grin = 0
       arms([10, 22, 0], [-10, 22, 0])
-      for (let i = 0; i < 4; i++) {
-        sound.say('snore')
-        yield 2.2
+      for (let i = 0; i < 20; i++) {
+        if (i % 2 === 0) sound.say('snore')
+        emit('zzz')
+        yield 1.7
       }
-      shut = 0
-      s.tall.v = 1.05
+      rest()
+      emit('awake')
+      yield* acts.stretch()
+      lastSeen = time
+      yield* acts.look()
+    },
+    *reunite() {
+      s.tall.v = 1.13
+      s.leafY.t = 0.4
+      emit('back')
       sound.say('oh')
+      jump(700)
       yield 0.5
+      shut = grin = 1
+      sound.say('yay')
+      emit('heart')
+      for (let i = 0; i < 3; i++) {
+        arms([-26, -140, -0.2], [26, -140, 0.2])
+        jump(900)
+        yield* airborne()
+        yield 0.05
+      }
     },
     *happy() {
       shut = grin = 1
       jump(1020)
       arms([-20, -110, -0.2], [20, -110, 0.2])
-      while (airborne()) yield 0
+      yield* airborne()
       arms(REST, REST)
       yield 0.35
     },
     *hop() { yield* acts.bounce() },
+    *angry() { yield* acts.stomp() },
+    *cry() { yield* weep(2.6) },
     *shy() {
       aim(-0.7, 0.8)
       s.tilt.t = -0.13
@@ -226,6 +432,7 @@ export const createBrain = ({ calm = false, sound, onLand = () => {} }) => {
     },
     *sad() {
       aim(0, 0.9)
+      wail = 1
       s.headY.t = 16
       s.tall.t = 0.94
       s.leafY.t = -0.32
@@ -278,7 +485,7 @@ export const createBrain = ({ calm = false, sound, onLand = () => {} }) => {
       yield 0.12
       jump(960)
       arms([-24, -80, -0.2], [24, -80, 0.2])
-      while (airborne()) yield 0
+      yield* airborne()
       arms(REST, REST)
       yield 0.4
     },
@@ -289,12 +496,27 @@ export const createBrain = ({ calm = false, sound, onLand = () => {} }) => {
         yield 0.22
       }
     },
+    *dangle() {
+      s.mouth.t = 1
+      s.leafY.t = -0.1
+      for (let i = 0; held; i++) {
+        const l = i % 2
+        arms([-44, l ? -120 : -30, l ? -0.3 : 0.2], [44, l ? -30 : -120, l ? -0.2 : 0.3])
+        s.footL.t = l ? 46 : -14
+        s.footR.t = l ? -14 : 46
+        aim(l ? 0.5 : -0.5, 0.8)
+        yield 0.16
+      }
+    },
   }
 
-  const lively = bag(calm ? ['look', 'curious', 'look'] : ['look', 'walk', 'hops', 'curious', 'walk', 'dance', 'wave', 'look', 'shake', 'stretch', 'bounce', 'walk'])
-  const still = new Set(['look', 'curious', 'listen', 'think', 'nap', 'sad', 'shy', 'purr'])
+  const bags = new Map(Object.values(MOODS).map(({ idle }) => [idle, bag(idle)]))
+  const quiet = bag(['look', 'curious', 'look'])
+  const still = new Set(['look', 'curious', 'listen', 'think', 'sad', 'shy', 'purr', 'cuddle', 'huff', 'dangle'])
 
   const play = next => {
+    if (held && next !== 'dangle') return
+    next = mood.swap?.[next] ?? next
     if (!acts[next]) return
     rest()
     name = next
@@ -306,7 +528,9 @@ export const createBrain = ({ calm = false, sound, onLand = () => {} }) => {
     if (act) {
       wait -= dt
       if (wait > 0) return
+      const running = act
       const { value, done } = act.next()
+      if (act !== running) return
       wait = value ?? 0
       if (done) {
         act = null
@@ -317,58 +541,83 @@ export const createBrain = ({ calm = false, sound, onLand = () => {} }) => {
       return
     }
     gap -= dt
-    if (gap > 0) return
+    if (gap > 0 || held) return
     if (speaking) {
+      const force = mood.rage ? 1.7 : 1
       aim(between(-0.35, 0.35), between(-0.3, 0.2))
-      s.tilt.t = between(-0.08, 0.08)
+      s.tilt.t = between(-0.08, 0.08) * force
       const l = Math.random() > 0.5
-      arms(l ? [between(-20, 20), between(-70, -20), 0.1] : REST, l ? REST : [between(-20, 20), between(-70, -20), -0.1])
-      gap = between(0.45, 0.9)
+      arms(l ? [between(-20, 20), between(-70, -20) * force, 0.1] : REST, l ? REST : [between(-20, 20), between(-70, -20) * force, -0.1])
+      gap = between(0.45, 0.9) / force
       return
     }
-    if (time - lastSeen > 75 && Math.random() < 0.3) play('nap')
-    else play(lively())
+    if (!calm && time - lastSeen > LONELY_AFTER) play('lonely')
+    else play((calm ? quiet : bags.get(mood.idle))())
+  }
+
+  const touchdown = () => {
+    const hit = clamp(-vy / 1000, 0.3, 1.6)
+    y = vy = vx = 0
+    air = false
+    s.tall.t = 1
+    s.tall.v = 1 - 0.13 * hit
+    s.tall.s = -1.2 * hit
+    s.hairY.t = 0
+    s.hairY.s -= 260 * hit
+    s.leafY.s += 3.2 * hit
+    s.bow.s += 1.4 * hit
+    sound.land(hit)
   }
 
   const physics = dt => {
-    if (air) {
+    z += (zGoal - z) * Math.min(1, dt * 3)
+    if (held) {
+      const ease = Math.min(1, dt * 22)
+      const nx = x + (held.x - x) * ease
+      const ny = y + (Math.max(0, held.y - GRIP * z) - y) * ease
+      vx += ((nx - x) / dt - vx) * Math.min(1, dt * 14)
+      vy += ((ny - y) / dt - vy) * Math.min(1, dt * 14)
+      x = nx
+      y = ny
+      s.roll.t = clamp(vx * 0.00042, -0.9, 0.9)
+      s.hairY.t = clamp(vy * 0.03, -40, 40)
+    } else if (climbing) {
+      y += (rise - y) * Math.min(1, dt * 13)
+      if (speed) x += speed * dt
+    } else if (air) {
       vy -= GRAVITY * dt
       y += vy * dt
       x += vx * dt
+      peak = Math.max(peak, y)
+      if (x < bounds.wallMin || x > bounds.wallMax) {
+        x = clamp(x, bounds.wallMin, bounds.wallMax)
+        vx *= -0.45
+      }
+      s.roll.t += spinning * dt
       s.hairY.t = clamp(vy * 0.05, -46, 46)
       s.leafY.v += clamp(-vy * 0.00002, -0.01, 0.01)
       s.tall.t = 1 + clamp(Math.abs(vy) * 0.00007, 0, 0.07)
-      if (y <= 0) {
-        const hit = clamp(-vy / 1000, 0.3, 1.3)
-        y = vy = vx = 0
-        air = false
-        s.tall.t = 1
-        s.tall.v = 1 - 0.13 * hit
-        s.tall.s = -1.2 * hit
-        s.hairY.t = 0
-        s.hairY.s -= 260 * hit
-        s.leafY.s += 3.2 * hit
-        s.bow.s += 1.4 * hit
-        sound.land(hit)
-        onLand(hit)
+      if (y <= 0) touchdown()
+    } else {
+      const out = roaming ? 0 : x < bounds.min - 4 ? 1 : x > bounds.max + 4 ? -1 : 0
+      const pace = speed || (Math.abs(s.roll.v) < 0.3 ? out * 520 : 0)
+      if (pace) {
+        x += pace * dt
+        const before = Math.floor(stride)
+        stride += dt * 5.4 * Math.max(1, Math.abs(pace) / 300)
+        if (Math.floor(stride) !== before) sound.step(before % 2)
+        s.hip.v += (Math.sin(stride * Math.PI) * 13 - s.hip.v) * dt * 10
       }
-    } else if (speed) {
-      x += speed * dt
-      const before = Math.floor(stride)
-      stride += dt * 5.4
-      if (Math.floor(stride) !== before) sound.step(before % 2)
-      s.hip.v += (Math.sin(stride * Math.PI) * 13 - s.hip.v) * dt * 10
+      moving = pace !== 0
     }
-    if (x < bounds.min || x > bounds.max) {
-      x += (clamp(x, bounds.min, bounds.max) - x) * Math.min(1, dt * 6)
-      if (speed && Math.sign(speed) === Math.sign(x - bounds.min)) goal = x
-    }
-    const drift = air ? vx : speed
+    if (held || air || climbing) moving = climbing && speed !== 0
+    const drift = held || air ? vx : speed
     s.hairX.t = clamp(-drift * 0.12, -52, 52) - s.tilt.v * 130 - s.lean.v * 160
     s.leafX.t = clamp(-drift * 0.0005, -0.2, 0.2) - s.tilt.v * 0.6
     s.bow.t = clamp(-drift * 0.0007, -0.3, 0.3)
     for (const part of all) part.step(dt)
   }
+  let moving = false
 
   const lids = dt => {
     nextBlink -= dt
@@ -378,37 +627,43 @@ export const createBrain = ({ calm = false, sound, onLand = () => {} }) => {
     blink += (target - blink) * Math.min(1, dt * (target ? 34 : 20))
   }
 
+  const FIXED = new Set(['think', 'lonely', 'shy', 'sad', 'cry', 'climb', 'tumble', 'huff', 'dangle'])
   let grinNow = 0
   const update = (elapsed, level) => {
     const dt = Math.min(elapsed, 0.05)
     time += dt
     direct(dt)
-    if (look && time < lookUntil && !['think', 'nap', 'shy', 'sad'].includes(name) && !speed && !air) aim(look[0], look[1])
+    if (look && time < lookUntil && !FIXED.has(name) && !speed && !air) aim(look[0], look[1])
     beat += dt
     if (speaking) s.headY.v += Math.sin(beat * 9) * level * 34 * dt
-    for (let left = dt; left > 0; left -= STEP) physics(Math.min(left, STEP))
+    for (let left = dt; left > 1e-6; left -= STEP) physics(Math.min(left, STEP))
     lids(dt)
-    if (shut) grinNow = grin
-    hue += (hueGoal - hue) * Math.min(1, dt * 5)
+    if (shut) grinNow = mood.rage ? 0 : grin
+    const ease = Math.min(1, dt * 5)
+    tint = tint.map((value, i) => value + (mood.tint[i] - value) * ease)
+    rage += ((mood.rage ?? 0) - rage) * ease
+    frown += ((mood.rage || wail ? 1 : 0) - frown) * Math.min(1, dt * 16)
 
-    const lips = level > 0.03 || speaking ? 0.12 + level * 1.05 : s.mouth.v
-    const airy = name === 'nap' ? 1.6 : 1
-    const breathe = Math.sin(time * (name === 'nap' ? 1.5 : 2.5)) * airy
-    const lift = Math.max(0, Math.sin(stride * Math.PI)), drop = Math.max(0, -Math.sin(stride * Math.PI))
-    const tall = clamp(s.tall.v, 0.68, 1.24) + breathe * 0.007
+    const lips = !wail && !held && (level > 0.03 || speaking) ? 0.12 + level * 1.05 : s.mouth.v
+    const asleep = name === 'lonely' && shut && !wail
+    const breathe = Math.sin(time * (asleep ? 1.5 : mood.rage ? 4.2 : 2.5)) * (asleep ? 1.6 : 1)
+    const pump = Math.max(0, Math.sin(stride * Math.PI)), drop = Math.max(0, -Math.sin(stride * Math.PI))
+    const tall = clamp(s.tall.v, 0.66, 1.24) + breathe * 0.007
+    const tremble = mood.rage ? Math.sin(time * 61) * 1.6 : 0
     return {
-      x, y,
+      x, y, z,
       uniforms: {
-        time, hue,
+        time, tint, rage, frown,
         wind: calm ? 0.4 : 1,
         turn: [s.turnX.v, s.turnY.v],
         squash: [1 / Math.sqrt(tall), tall],
-        head: [s.headX.v, s.headY.v + breathe * 2.2],
+        head: [s.headX.v + tremble, s.headY.v + breathe * 2.2],
         hair: [s.hairX.v, s.hairY.v],
         leaf: [s.leafX.v, clamp(s.leafY.v, -0.5, 0.6)],
-        foot: air ? [-10, -10] : speed ? [lift * 30, drop * 30] : [0, 0],
+        foot: air ? [-10, -10] : [s.footL.v + (moving ? pump * 30 : 0), s.footR.v + (moving ? drop * 30 : 0)].map(v => Math.min(v, 44)),
         tilt: s.tilt.v,
-        lean: s.lean.v + (speed ? Math.sin(stride * Math.PI) * 0.045 : 0),
+        lean: s.lean.v + (moving ? Math.sin(stride * Math.PI) * 0.045 : 0),
+        roll: [s.roll.v, held ? 330 : 760, held ? 0 : 1],
         hip: s.hip.v,
         breath: breathe * 0.014,
         bow: s.bow.v,
@@ -419,25 +674,53 @@ export const createBrain = ({ calm = false, sound, onLand = () => {} }) => {
         height: y,
       },
       arms: {
-        armL: { x: s.armLX.v, y: s.armLY.v + breathe * 3 - (speed ? lift * 16 : 0), a: s.armLA.v },
-        armR: { x: s.armRX.v, y: s.armRY.v + breathe * 3 - (speed ? drop * 16 : 0), a: s.armRA.v },
+        armL: { x: s.armLX.v, y: s.armLY.v + breathe * 3 - (moving ? pump * 16 : 0), a: s.armLA.v },
+        armR: { x: s.armRX.v, y: s.armRY.v + breathe * 3 - (moving ? drop * 16 : 0), a: s.armRA.v },
       },
     }
   }
 
+  const seen = () => {
+    lastSeen = time
+    if (name === 'lonely') play('reunite')
+  }
+
   return {
-    update, play, bounds,
+    update, play, bounds, seen,
     acts: Object.keys(acts),
+    moods: Object.keys(MOODS),
     get name() { return name },
     stop() { act = null; name = ''; rest(); gap = 0.3 },
     talk(on) { speaking = on; if (!on && !act) rest(); gap = 0.3 },
     watch(gx, gy) {
       look = [clamp(gx, -1, 1), clamp(gy, -1, 1)]
       lookUntil = time + 2.5
-      lastSeen = time
-      if (name === 'nap') play('surprised')
+      seen()
     },
-    touch() { lastSeen = time },
-    dye(value) { hueGoal = value },
+    feel(next) { mood = MOODS[next]; if (!act) rest() },
+    grab(gx, gy) {
+      lastSeen = time
+      held = { x: gx, y: gy }
+      air = climbing = false
+      vx = vy = 0
+      play('dangle')
+    },
+    drag(gx, gy) { if (held) held = { x: gx, y: gy } },
+    drop() {
+      if (!held) return
+      held = null
+      const high = y > 180 || Math.hypot(vx, vy) > 2600
+      const [push, up] = [clamp(vx * 0.7, -2600, 2600), clamp(vy * 0.7, -2400, 2200)]
+      act = null
+      name = ''
+      rest()
+      if (y > 0) fall(up, push)
+      if (high && !calm) {
+        sound.say('fall')
+        name = 'tumble'
+        act = crash((Math.sign(push) || 1) * 6)
+        wait = 0
+      } else gap = 0.6
+    },
   }
 }

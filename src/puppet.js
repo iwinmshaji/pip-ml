@@ -11,7 +11,7 @@ precision highp int;
 in vec2 g;
 uniform vec4 rect;
 uniform vec2 view, turn, squash, head, hair, leaf, foot, arm;
-uniform vec3 root;
+uniform vec3 root, roll;
 uniform float ground, time, tilt, lean, hip, breath, bow, armTurn, wind;
 uniform int kind;
 out vec2 P;
@@ -61,7 +61,7 @@ void main() {
     float free = hang * (.3 + abs(side));
     p.x += hair.x * free + sin(time * 1.6 + p.y * .012 + side * 2.) * 7. * free * wind;
     p.y += hair.y * free;
-    depth = mix(.95, .1, clamp(abs(side) * 1.1, 0., 1.));
+    depth = mix(-.3, mix(.95, .1, clamp(abs(side) * 1.1, 0., 1.)), smoothstep(275., 470., p.y));
   } else if (kind == 8 || kind == 9) {
     vec2 o = kind == 8 ? vec2(512., 890.) : vec2(839., 880.);
     p = spin(p, o + vec2(kind == 8 ? -40. : 40., 60.), armTurn) + arm;
@@ -75,6 +75,8 @@ void main() {
   p = spin(p, vec2(660., 815.), tilt * w) + head * w;
   p = c + (p - c) * squash;
   p = spin(p, c, lean);
+  p = spin(p, vec2(660., roll.y), roll.x);
+  p.y += abs(sin(roll.x)) * 118. * roll.z;
   vec2 s = vec2(root.x, ground - root.y * root.z) + (p - c) * root.z;
   gl_Position = vec4(s / view * vec2(2., -2.) + vec2(-1., 1.), 0., 1.);
 }`
@@ -86,24 +88,23 @@ in vec2 P;
 in vec2 G;
 uniform sampler2D tex;
 uniform vec4 part;
-uniform vec2 atlas, gaze;
-uniform float blink, grin, open, hue, height;
+uniform vec2 atlas, gaze, extent;
+uniform vec4 tint;
+uniform float blink, grin, open, height, rage, frown;
 uniform int kind;
 out vec4 color;
 
 vec4 pick(vec2 p) {
   vec2 l = p - part.zw;
-  vec2 s = kind == 4 ? vec2(171., 157.) : kind == 5 ? vec2(175., 153.) : vec2(82., 80.);
-  if (kind > 3 && kind < 7 && (l.x < 1. || l.y < 1. || l.x > s.x - 1. || l.y > s.y - 1.)) return vec4(0.);
+  if (kind > 3 && kind < 7 && (l.x < 1. || l.y < 1. || l.x > extent.x - 1. || l.y > extent.y - 1.)) return vec4(0.);
   return texture(tex, (l + part.xy) / atlas);
 }
 
 vec3 dye(vec3 c) {
-  float m = smoothstep(.015, .1, min(c.r, c.b) - c.g);
-  float s = sin(hue), k = cos(hue);
-  vec3 a = vec3(.57735);
-  vec3 r = c * k + cross(a, c) * s + a * dot(a, c) * (1. - k);
-  return mix(c, max(r, 0.), m);
+  float m = smoothstep(0., .05, min(c.r, c.b) - c.g) * tint.a;
+  float v = dot(c, vec3(.3, .5, .2));
+  vec3 k = v < .24 ? mix(tint.rgb * .22, tint.rgb, v / .24) : mix(tint.rgb, mix(tint.rgb, vec3(1.), .72), min(1., (v - .24) / .5));
+  return mix(c, k, m);
 }
 
 void main() {
@@ -125,21 +126,36 @@ void main() {
     vec2 e = (v - c) / r;
     v -= gaze * (1. - smoothstep(.3, .98, dot(e, e)));
     vec4 t = pick(v) * (1. - shut);
+    if (rage > .01 && t.a > .003) {
+      vec3 k3 = t.rgb / t.a;
+      float iris = smoothstep(.03, .14, k3.g - k3.b) * smoothstep(-.03, .05, k3.g - k3.r);
+      t.rgb = mix(k3, vec3(k3.g * 1.2, k3.r * .13, k3.b * .3), iris * rage) * t.a;
+    }
     float y = mix(.38 - .42 * u.x * u.x, -.28 + .62 * u.x * u.x, grin);
     float th = .105 * (1. - .7 * u.x * u.x);
     float line = (1. - smoothstep(th - .035, th + .035, abs(u.y - y))) * (1. - smoothstep(.84, .92, abs(u.x)));
     float a = line * shut;
+    float brow = mix(-1.5, -.46, rage) + .46 * rage * u.x * (kind == 4 ? 1. : -1.);
+    t *= smoothstep(brow - .02, brow + .02, u.y);
+    float ridge = (1. - smoothstep(.07, .13, abs(u.y - brow))) * (1. - smoothstep(.86, .96, abs(u.x))) * smoothstep(.2, .7, rage) * (1. - shut);
+    a = max(a, ridge);
     color = t * (1. - a) + vec4(.17, .07, .16, 1.) * a;
     return;
   }
   if (kind == 6) {
+    float flip = mix(1., -1., frown);
+    p.y = 680. + (p.y - 680.) / (abs(flip) < .1 ? .1 : flip);
     float top = 655.;
     float k = mix(.3, 1.28, open);
     p.y = p.y < top ? p.y : top + (p.y - top) / k;
     p.x = 660. + (p.x - 660.) / mix(.92, 1.06, open);
   }
   vec4 t = pick(p);
-  if (t.a > .003) t.rgb = dye(t.rgb / t.a) * t.a;
+  if (t.a > .003) {
+    vec3 c = dye(t.rgb / t.a);
+    if (kind == 3) c = mix(c, c * vec3(1.05, .8, .72), rage * .75 * smoothstep(800., 640., P.y));
+    t.rgb = c * t.a;
+  }
   color = t;
 }`
 
@@ -225,6 +241,7 @@ export const createPuppet = async (canvas, src) => {
         const pad = PAD[name] ?? 0
         gl.uniform4f(u.rect, x - pad, y - pad, w + pad * 2, h + pad * 2)
         gl.uniform4f(u.part, ax, ay, x, y)
+        gl.uniform2f(u.extent, w, h)
       }
       const arm = pose.arms[name]
       if (arm) {

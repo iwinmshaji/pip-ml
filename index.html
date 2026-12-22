@@ -12,7 +12,7 @@
   <meta property="og:image" content="%SITE%/media/share.jpg">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="/media/icon.png">
-  <link rel="preload" as="image" href="/media/pip-atlas.webp" type="image/webp">
+  <link rel="preload" as="image" href="/src/pip-atlas.webp" type="image/webp">
   <script type="module" src="/src/main.js"></script>
 </head>
 <body>
@@ -36,18 +36,18 @@
     <section class="scene" aria-label="Pip's field">
       <div class="hello">
         <h1>Say hi to Pip.</h1>
-        <p>Talk or type, and she'll answer out loud. She also likes being petted.</p>
       </div>
 
       <canvas id="stage" aria-hidden="true"></canvas>
-      <button id="pip" type="button" aria-label="Pet Pip"></button>
-      <div id="hearts" aria-hidden="true"></div>
+      <button id="pip" type="button" aria-label="Pet Pip, or drag to lift her"></button>
+      <div id="sparks" aria-hidden="true"></div>
       <div id="bubble" role="status"><p></p></div>
 
       <div class="dock">
         <div class="asks">
           <button type="button" data-ask="Tell me a joke!">Tell a joke</button>
           <button type="button" data-act="dance">Dance</button>
+          <button type="button" data-act="climb">Climb</button>
           <button type="button" data-act="fortune">My fortune</button>
         </div>
         <form id="talk" autocomplete="off">
@@ -63,9 +63,9 @@
       <fieldset class="hair">
         <legend>Hair</legend>
         <label><input type="radio" name="hair" value="grape" checked><span>Grape</span></label>
-        <label><input type="radio" name="hair" value="berry"><span>Berry</span></label>
         <label><input type="radio" name="hair" value="ocean"><span>Ocean</span></label>
-        <label><input type="radio" name="hair" value="mint"><span>Mint</span></label>
+        <label><input type="radio" name="hair" value="pink"><span>Pink, extra cute</span></label>
+        <label><input type="radio" name="hair" value="red"><span>Red, angry</span></label>
       </fieldset>
       <p id="pets"></p>
     </section>

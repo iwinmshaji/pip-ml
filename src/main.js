@@ -1,5 +1,6 @@
 import '@fontsource-variable/baloo-2'
 import './style.css'
+import atlas from './pip-atlas.webp'
 import { bag } from './bag.js'
 import { createBrain } from './brain.js'
 import { createPuppet } from './puppet.js'
@@ -25,7 +26,64 @@ $('#year').textContent = new Date().getFullYear()
 if (calm || navigator.connection?.saveData) $('#bg').pause()
 
 const sound = createSound()
-const brain = createBrain({ calm, sound })
+const title = $('h1')
+const layout = { w: 0, h: 0, scale: 1, ground: 0, home: 0, horizon: 0 }
+const floor = z => layout.horizon + (layout.ground - layout.horizon) * z
+
+const ledge = () => {
+  if (!title.offsetParent) return null
+  const line = document.createRange()
+  line.selectNodeContents(title)
+  const stage = scene.getBoundingClientRect()
+  const boxes = [...line.getClientRects()]
+  const top = title.getBoundingClientRect().top - stage.top + parseFloat(getComputedStyle(title).fontSize) * 0.13
+  const z = Math.min(0.5, Math.max(0.2, (top - 44) / (1200 * layout.scale)))
+  const half = 250 * z * layout.scale
+  const right = Math.max(...boxes.map(box => box.right)) - stage.left
+  const world = px => (px - layout.home) / layout.scale
+  return {
+    z,
+    wall: world(Math.min(right + half * 0.75, layout.w - half)),
+    stand: world(boxes[0].right - stage.left - half * 0.9),
+    y: (floor(z) - top) / layout.scale,
+  }
+}
+
+const nudge = (angle, ms) => calm || title.animate(
+  [{ transform: 'none' }, { transform: `rotate(${angle}deg) translateY(3px)` }, { transform: `rotate(${-angle / 2}deg)` }, { transform: 'none' }],
+  { duration: ms, easing: 'ease-out' },
+)
+
+const mood = () => document.documentElement.dataset.hair
+const angry = () => mood() === 'red'
+const sweet = () => mood() === 'pink'
+const line = (normal, red, pink) => angry() ? red : sweet() ? pink : normal
+
+let pose = null
+const spot = (ix, iy) => {
+  const size = layout.scale * pose.z
+  return [layout.home + pose.x * layout.scale + (ix - 668) * size, floor(pose.z) - pose.y * layout.scale + (iy - 1194) * size, size]
+}
+
+const events = {
+  tear: () => { tear(500, 700, -1); tear(820, 655, 1) },
+  puff: () => { puff(-1); puff(1) },
+  zzz: () => spark('zzz', ...spot(900, 330), { dx: 70, dy: -150, ms: 2600, text: 'z' }),
+  heart: () => heart(...spot(660, 300), 6),
+  grip: () => nudge(0.7, 200),
+  top: () => { nudge(1.4, 420); show(line('I made it! Look how high I am!', 'HA! I own this title now!', 'Papa, look! I climbed so high!'), 2600) },
+  wobble: () => { nudge(-1.6, 700); show(line('Wait… wait… whoa!', 'Who made this so SLIPPERY?!', 'Papa! Papa, catch me!'), 1600) },
+  crash: () => {
+    for (let i = 0; i < 5; i++) spark('star', ...spot(668 + i * 90 - 180, 900), { dx: (i - 2) * 46, dy: -90 - Math.random() * 60, ms: 900 })
+    show(line('Ouch… I meant to do that.', 'WHAT are you laughing at?!', 'Owie… papa, kiss it better?'), 3200)
+  },
+  lonely: () => show(line('Hello…? Are you still there?', 'Oh, so now you\'re ignoring me? FINE.', 'Papa…? Where did you go?'), 4200),
+  crying: () => show(line('You forgot about me…', 'I\'m not crying! YOU\'RE crying!', 'Papa left me… waaah!'), 8500),
+  tired: () => show('So… sleepy…', 2200),
+  awake: () => show(line('Mmh… good morning.', 'Ugh. What time is it?', 'I had a dream about you, papa.'), 3500),
+  back: () => show(line('You came back!', 'Oh, NOW you show up?!', 'Papa! You came back!'), 3500),
+}
+const brain = createBrain({ calm, sound, ledge, emit: name => events[name]?.() })
 addEventListener('pointerdown', sound.unlock, { capture: true })
 addEventListener('keydown', sound.unlock, { capture: true })
 
@@ -44,7 +102,6 @@ mute.addEventListener('click', () => {
   if (!value) sound.say('hello')
 })
 
-const layout = { w: 0, h: 0, scale: 1, ground: 0, home: 0 }
 const place = ([w, h]) => {
   const wide = w > 860
   layout.w = w
@@ -53,29 +110,37 @@ const place = ([w, h]) => {
   const tall = Math.min(layout.ground - (wide ? 150 : 185), w * (wide ? 0.5 : 0.92), 680)
   layout.scale = tall / 1200
   layout.home = w * (wide ? 0.58 : 0.5)
+  layout.horizon = Math.min(layout.ground, h * 0.7)
   const half = 430 * layout.scale
   const left = wide ? Math.max(w * 0.4, half) : half
   const right = w - half - 8
   brain.bounds.min = Math.min(0, (left - layout.home) / layout.scale)
   brain.bounds.max = Math.max(0, (right - layout.home) / layout.scale)
+  brain.bounds.wallMin = (half * 0.6 - layout.home) / layout.scale
+  brain.bounds.wallMax = (w - half * 0.6 - layout.home) / layout.scale
   button.style.width = `${tall * 0.62}px`
   button.style.height = `${tall * 0.92}px`
 }
 
-const hearts = $('#hearts')
-const heart = (x, y, count = 5) => {
+const sparks = $('#sparks')
+const spark = (kind, x, y, size, { dx = 0, dy = -120, ms = 1100, delay = 0, text = '', grow = 1, turn = 0, ease = 'ease-out' } = {}) => {
   if (calm) return
-  for (let i = 0; i < count; i++) {
-    const el = document.createElement('i')
-    hearts.append(el)
-    const drift = (Math.random() - 0.5) * 150
-    el.animate([
-      { transform: `translate(${x}px, ${y}px) scale(.2) rotate(45deg)`, opacity: 0 },
-      { transform: `translate(${x + drift * 0.5}px, ${y - 60}px) scale(1) rotate(45deg)`, opacity: 1, offset: 0.25 },
-      { transform: `translate(${x + drift}px, ${y - 150 - Math.random() * 90}px) scale(.7) rotate(45deg)`, opacity: 0 },
-    ], { duration: 1100 + Math.random() * 600, delay: i * 45, easing: 'ease-out', fill: 'both' }).finished.then(() => el.remove())
-  }
+  const el = document.createElement('i')
+  el.className = kind
+  el.textContent = text
+  sparks.append(el)
+  const k = Math.max(0.35, size / 0.45)
+  el.animate([
+    { transform: `translate(${x}px, ${y}px) scale(${k * 0.3}) rotate(${turn}deg)`, opacity: 0 },
+    { transform: `translate(${x + dx * 0.35 * k}px, ${y + dy * 0.35 * k}px) scale(${k}) rotate(${turn}deg)`, opacity: 1, offset: 0.25 },
+    { transform: `translate(${x + dx * k}px, ${y + dy * k}px) scale(${k * grow}) rotate(${turn}deg)`, opacity: 0 },
+  ], { duration: ms, delay, easing: ease, fill: 'both' }).finished.then(() => el.remove())
 }
+const heart = (x, y, size, count = 5) => {
+  for (let i = 0; i < count; i++) spark('heart', x, y, Math.max(size, 0.4), { dx: (Math.random() - 0.5) * 150, dy: -130 - Math.random() * 90, ms: 1100 + Math.random() * 600, delay: i * 45, grow: 0.7, turn: 45 })
+}
+const tear = (ix, iy, way) => spark('tear', ...spot(ix + (Math.random() - 0.5) * 60, iy), { dx: way * (14 + Math.random() * 46), dy: 150 + Math.random() * 60, ms: 900, turn: 45, ease: 'ease-in' })
+const puff = way => spark('puff', ...spot(660 + way * 250, 300), { dx: way * 85, dy: -60, ms: 850, grow: 1.9 })
 
 let hideAt = 0
 const show = (text, hold = 0) => {
@@ -84,16 +149,23 @@ const show = (text, hold = 0) => {
   hideAt = hold ? performance.now() + hold : Infinity
 }
 
-const seat = ({ x, y }) => {
+const seat = ({ x, y, z }) => {
+  const size = 1200 * layout.scale * z
   const px = layout.home + x * layout.scale
-  const py = layout.ground - y * layout.scale
-  button.style.transform = `translate(${px - button.offsetWidth / 2}px, ${py - button.offsetHeight}px)`
+  const py = floor(z) - y * layout.scale
+  button.style.transform = `translate(${px - button.offsetWidth / 2}px, ${py - button.offsetHeight}px) scale(${z})`
   if (!bubble.classList.contains('on')) return
-  const half = bubble.offsetWidth / 2
-  const bx = Math.min(layout.w - half - 12, Math.max(half + 12, px))
-  const top = layout.ground - 1200 * layout.scale - bubble.offsetHeight - 6
-  bubble.style.transform = `translate(${bx - half}px, ${Math.max(70, top)}px)`
-  bubble.style.setProperty('--tail', `${Math.min(half * 2 - 34, Math.max(34, px - bx + half))}px`)
+  const [bw, bh] = [bubble.offsetWidth, bubble.offsetHeight]
+  const lift = Math.max(0, y * layout.scale - 60)
+  const top = floor(z) - lift - size - bh - 6
+  const beside = top < 64 && layout.w > 560
+  const right = px + size * 0.4 + bw + 24 < layout.w
+  const bx = beside ? (right ? px + size * 0.4 + 12 : px - size * 0.4 - bw - 12) : Math.min(layout.w - bw - 12, Math.max(12, px - bw / 2))
+  const under = !beside && top < 64 && z < 0.6
+  const by = beside ? Math.max(72, floor(z) - lift - size * 0.8) : under ? floor(z) - lift + 24 : Math.max(70, top)
+  bubble.classList.toggle('beside', beside || under)
+  bubble.style.transform = `translate(${bx}px, ${by}px)`
+  bubble.style.setProperty('--tail', `${Math.min(bw - 34, Math.max(34, px - bx))}px`)
   if (performance.now() > hideAt) bubble.classList.remove('on')
 }
 
@@ -105,10 +177,10 @@ const run = puppet => {
   place(size)
   new ResizeObserver(() => place(size = puppet.resize())).observe(scene)
   const tick = now => {
-    const pose = brain.update((now - last) / 1000, sound.level())
+    pose = brain.update((now - last) / 1000, sound.level())
     last = now
-    pose.uniforms.root = [layout.home + pose.x * layout.scale, pose.y, layout.scale]
-    pose.uniforms.ground = layout.ground
+    pose.uniforms.root = [layout.home + pose.x * layout.scale, pose.y / pose.z, layout.scale * pose.z]
+    pose.uniforms.ground = floor(pose.z)
     puppet.draw(pose, size)
     seat(pose)
     frame = visible ? requestAnimationFrame(tick) : 0
@@ -123,17 +195,17 @@ const run = puppet => {
   }).observe(scene)
 }
 
-createPuppet($('#stage'), '/media/pip-atlas.webp').then(puppet => {
+createPuppet($('#stage'), atlas).then(puppet => {
   run(puppet)
   scene.classList.add('awake')
   brain.play('wave')
-  show('Hi! I\'m Pip. Say something to me!', 6000)
+  show(line('Hi! I\'m Pip. Say something to me!', 'Oh great. It\'s YOU.', 'Papa! You\'re here!'), 6000)
 }).catch(error => {
   console.error(error)
   scene.classList.add('flat')
   place([scene.clientWidth, scene.clientHeight])
   show('Hi! I\'m Pip. Say something to me!')
-  seat({ x: 0, y: 0 })
+  seat(pose = { x: 0, y: 0, z: 1 })
 })
 
 addEventListener('pointermove', ({ clientX, clientY, pointerType }) => {
@@ -141,6 +213,13 @@ addEventListener('pointermove', ({ clientX, clientY, pointerType }) => {
   const box = button.getBoundingClientRect()
   brain.watch((clientX - box.left - box.width / 2) / (innerWidth * 0.32), (clientY - box.top - box.height * 0.4) / (innerHeight * 0.4))
 }, { passive: true })
+for (const type of ['pointerdown', 'keydown', 'wheel', 'touchmove']) addEventListener(type, brain.seen, { passive: true })
+
+let leftAt = 0
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) leftAt = performance.now()
+  else if (leftAt && performance.now() - leftAt > 180_000 && !busy) brain.play('lonely')
+})
 
 let pets = store.get('pip:pets', 0)
 const count = $('#pets')
@@ -148,30 +227,72 @@ const tally = () => { count.textContent = pets === 1 ? 'Petted once' : pets ? `P
 tally()
 
 let busy = false
+const GRUMBLES = bag(['Hands OFF the fluff!', 'Did I say you could touch me?!', 'Do that again. I dare you.', 'I bite, you know.', 'Go pet a cactus!'])
+const COOS = bag(['Hehe, papa!', 'More pets, papa, more!', 'Papa has warm hands.', 'I love you, papa!'])
 const pet = (x, y) => {
   pets++
   store.set('pip:pets', pets)
   tally()
-  heart(x, y)
+  if (!angry()) heart(x, y, 0.45)
   if (busy) return
   brain.play('poke')
-  sound.say(pets % 5 ? (pets % 2 ? 'squeak' : 'mew') : 'giggle')
+  if (angry()) show(GRUMBLES(), 2400)
+  else {
+    if (sweet()) show(COOS(), 2400)
+    sound.say(pets % 5 ? (pets % 2 ? 'squeak' : 'mew') : 'giggle')
+  }
 }
-button.addEventListener('click', ({ detail, clientX, clientY }) => {
+
+const inScene = ({ clientX, clientY }) => {
   const stage = scene.getBoundingClientRect()
-  const box = button.getBoundingClientRect()
-  pet((detail ? clientX : box.left + box.width / 2) - stage.left, (detail ? clientY : box.top + box.height / 3) - stage.top)
+  return [clientX - stage.left, clientY - stage.top]
+}
+const toWorld = event => {
+  const [px, py] = inScene(event)
+  return [(px - layout.home) / layout.scale, (layout.ground - py) / layout.scale]
+}
+let press = null, dragged = false
+button.addEventListener('pointerdown', event => {
+  if (event.button) return
+  press = event
+  dragged = false
+})
+button.addEventListener('pointermove', event => {
+  if (!press || event.pointerId !== press.pointerId) return
+  if (dragged) return brain.drag(...toWorld(event))
+  if (Math.hypot(event.clientX - press.clientX, event.clientY - press.clientY) < 9) return
+  dragged = true
+  button.setPointerCapture(event.pointerId)
+  button.classList.add('lifted')
+  brain.grab(...toWorld(event))
+  sound.say(sweet() ? 'whee' : angry() ? 'grr' : 'oh')
+  if (!busy) show(line('Waaah! I\'m flying!', 'PUT. ME. DOWN!', 'Wheee! Higher, papa!'), 2600)
+})
+const release = () => {
+  if (press && dragged) {
+    button.classList.remove('lifted')
+    brain.drop()
+  }
+  press = null
+}
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(type, release)
+addEventListener('blur', release)
+
+button.addEventListener('click', event => {
+  if (dragged && event.detail) return
+  dragged = false
+  pet(...(event.detail ? inScene(event) : spot(660, 500)))
 })
 
 let rubbed = 0
-button.addEventListener('pointermove', ({ movementX, movementY, clientX, clientY }) => {
-  rubbed += Math.hypot(movementX, movementY)
+button.addEventListener('pointermove', event => {
+  if (event.buttons) return
+  rubbed += Math.hypot(event.movementX, event.movementY)
   if (rubbed < 520 || busy) return
   rubbed = 0
-  const stage = scene.getBoundingClientRect()
-  heart(clientX - stage.left, clientY - stage.top, 3)
+  if (!angry()) heart(...inScene(event), 0.45, 3)
   brain.play('purr')
-  sound.say('brr', 0.1)
+  if (!angry()) sound.say('brr', 0.1)
 })
 button.addEventListener('pointerleave', () => { rubbed = 0 })
 
@@ -200,6 +321,13 @@ const perform = async (text, act) => {
   hideAt = performance.now() + 3500
 }
 
+const interrupt = () => {
+  turn++
+  busy = false
+  sound.quiet()
+  brain.talk(false)
+}
+
 const ask = async text => {
   const mine = ++turn
   busy = true
@@ -214,7 +342,7 @@ const ask = async text => {
     const res = await fetch('/api/chat', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ messages: memory.slice(-12) }),
+      body: JSON.stringify({ messages: memory.slice(-12), mood: mood() }),
       signal: AbortSignal.timeout(58_000),
     })
     if (!res.ok) throw new Error(res.status === 429 ? 'limit' : (await res.json().catch(() => ({}))).error)
@@ -296,29 +424,34 @@ $('.asks').addEventListener('click', ({ target }) => {
   const { ask: question, act } = target.dataset
   if (question) ask(question)
   else if (act === 'fortune') perform(fortune(), 'curious')
-  else if (act === 'dance') {
-    turn++
-    busy = false
-    sound.quiet()
-    brain.talk(false)
-    brain.play('dance')
-    show('Watch this!', 3200)
+  else if (act) {
+    interrupt()
+    brain.play(act)
+    show(act === 'dance' ? line('Watch this!', 'One dance. ONE. Then leave me alone.', 'Papa, watch me!') : line('I bet I can climb that!', 'Move. I\'m climbing it.', 'Papa, watch me climb!'), 2600)
   }
 })
 
-const HUES = { grape: 0, berry: 0.95, ocean: -0.8, mint: -1.75 }
 const wear = color => {
   document.documentElement.dataset.hair = color
-  brain.dye(HUES[color])
+  brain.feel(color)
+  sound.feel(color)
   $(`[name=hair][value=${color}]`).checked = true
   store.set('pip:hair', color)
 }
 const saved = store.get('pip:hair', 'grape')
-wear(saved in HUES ? saved : 'grape')
+wear(brain.moods.includes(saved) ? saved : 'grape')
+const REACTIONS = {
+  red: ['Hey! Who said you could touch my hair?! Now I\'m FURIOUS!', 'angry'],
+  pink: ['Papa, look! My hair is pink! Am I cute?', 'cuddle'],
+}
 $('.hair').addEventListener('change', ({ target }) => {
   wear(target.value)
-  if (busy) return
-  brain.play('shake')
+  if (REACTIONS[target.value]) perform(...REACTIONS[target.value])
+  else {
+    interrupt()
+    brain.play('shake')
+    show('Ooh, new hair!', 2200)
+  }
 })
 
 const note = $('form.note')

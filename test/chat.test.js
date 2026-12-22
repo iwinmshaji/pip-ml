@@ -38,3 +38,19 @@ test('voice returns the last audio block and other sites are refused', async t =
   assert.equal(await res.text(), 'RIFF')
   assert.equal((await call(voice, { text: 'hi' }, 'https://evil.test')).status, 403)
 })
+
+test('hair colour changes the persona, unknown moods do not', async t => {
+  const systems = []
+  t.mock.method(globalThis, 'fetch', async (_, { body }) => {
+    const { system, messages } = JSON.parse(body)
+    systems.push(system ?? messages[0].content)
+    return Response.json({ content: [{ type: 'text', text: 'ok' }], choices: [{ message: { content: 'ok' } }] })
+  })
+  const messages = [{ role: 'user', content: 'hi' }]
+  const acts = []
+  for (const mood of ['red', 'pink', 'constructor']) acts.push((await (await call(chat, { messages, mood })).json()).act)
+  assert.deepEqual(acts, ['angry', 'cuddle', 'happy'])
+  assert.match(systems[0], /RED/)
+  assert.match(systems[1], /Papa/)
+  assert.doesNotMatch(systems[2], /undefined|RED|PINK/)
+})
