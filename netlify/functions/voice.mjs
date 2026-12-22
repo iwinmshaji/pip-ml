@@ -131,8 +131,8 @@ export default async req => {
           : { 'cache-control': 'no-store' },
       },
     })
-  } catch {
-    return fail(503, 'resting')
+  } catch ({ tried }) {
+    return fail(503, 'resting', tried)
   }
 }
 

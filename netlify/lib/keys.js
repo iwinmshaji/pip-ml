@@ -27,6 +27,7 @@ export const keyRing = (keys, { now = Date.now, budget = 45_000, sticky = true }
   // shortcut: position lives in one warm instance, move to Netlify Blobs if traffic spans many
   let at = 0
   const resting = new Map()
+  const health = new Map()
   return async task => {
     const started = now()
     const order = keys.map((_, i) => keys[(at + i) % keys.length])
@@ -41,10 +42,12 @@ export const keyRing = (keys, { now = Date.now, budget = 45_000, sticky = true }
         return result
       } catch (error) {
         failure = error
+        health.set(entry.id ?? entry.key, error.status ?? error.name)
         resting.set(entry.id ?? entry.key, now() + restFor(error))
         console.warn(`${entry.kind} ${entry.model ?? 'chat'} #${keys.indexOf(entry) + 1} skipped: ${error.message}`)
       }
     }
+    failure.tried = keys.map(({ key, id = key, kind, model = kind }) => `${model} ${health.get(id) ?? 'untried'}`)
     throw failure
   }
 }
@@ -70,4 +73,4 @@ export const sameSite = req => {
   return !origin || new URL(origin).host === (req.headers.get('x-forwarded-host') ?? new URL(req.url).host)
 }
 
-export const fail = (status, error) => Response.json({ error }, { status })
+export const fail = (status, error, tried) => Response.json({ error, tried }, { status })

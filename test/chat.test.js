@@ -96,3 +96,10 @@ test('Groq answers when Claude and Gemini are both out', async t => {
   const res = await call(chat, { messages: [{ role: 'user', content: 'hi' }] })
   assert.deepEqual(await res.json(), { act: 'happy', say: 'Backup here!' })
 })
+
+test('a voice failure says which service refused, never the key', async t => {
+  t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 401 }))
+  const text = await (await call(voice, { text: 'hi' })).text()
+  assert.match(text, /"speechify 401"/)
+  assert.doesNotMatch(text, /sk_d|AIzaB|gsk_c/)
+})
