@@ -90,3 +90,26 @@ test('the bazooka fires once and is put away when interrupted', () => {
   brain.play('think')
   assert.equal(run(1).gear, null)
 })
+
+test('she spins into a costume and lands back on her feet', () => {
+  const { brain, run } = setup()
+  brain.play('morph')
+  let turned = false
+  run(1.2, pose => { turned ||= pose?.uniforms.twirl < 0; return false })
+  assert.ok(turned)
+  const pose = run(3)
+  assert.equal(pose.uniforms.twirl, 1)
+  assert.equal(pose.y, 0)
+})
+
+test('Santa Pip flies every Christmas ride, Vampire Pip flies with bats', () => {
+  const { brain, events, run } = setup()
+  const rides = () => events.filter(name => name.startsWith('wreck')).map(name => name.split(' ')[1])
+  brain.feel('xmas')
+  for (let i = 0; i < 160 && rides().length < 4; i++) { run(1); brain.seen() }
+  assert.deepEqual(rides(), ['sleigh', 'snowbike', 'snowcar', 'snowplane'])
+  events.length = 0
+  brain.feel('vampire')
+  run(60, () => rides().length)
+  assert.deepEqual(rides(), ['bats'])
+})

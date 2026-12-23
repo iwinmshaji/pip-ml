@@ -24,9 +24,19 @@ const TONES = {
     gemini: [process.env.GEMINI_ANGRY_VOICE || 'Leda', 'pouty, huffy and adorably furious'],
     groq: ['hannah', 'angry'],
   },
+  vampire: {
+    speechify: ['geffen_32', '-12%', '+16%'],
+    gemini: ['Leda', 'whispery, theatrical and adorably spooky, like a tiny vampire who cannot stop giggling'],
+    groq: ['diana', 'dramatic'],
+  },
+  xmas: {
+    speechify: ['geffen_32', '-6%', '+22%'],
+    gemini: ['Leda', 'jolly, warm and excited, like Christmas morning'],
+    groq: ['hannah', 'cheerful'],
+  },
 }
 
-const SOUNDS = { giggle: 'giggle', cuddle: 'giggle', cry: 'sob', sad: 'sigh', sleepy: 'yawn', surprised: 'gasp', angry: 'grr' }
+const SOUNDS = { giggle: 'giggle', cackle: 'giggle', cuddle: 'giggle', cry: 'sob', sad: 'sigh', sleepy: 'yawn', surprised: 'gasp', angry: 'grr' }
 const LANGUAGES = [[/[\u0D00-\u0D7F]/, 'ml-IN'], [/[\u0900-\u097F]/, 'hi-IN'], [/[\u0B80-\u0BFF]/, 'ta-IN'], [/[\u0C00-\u0C7F]/, 'te-IN'], [/[\u0C80-\u0CFF]/, 'kn-IN']]
 
 export const asWav = pcm => {

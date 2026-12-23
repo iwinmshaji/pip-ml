@@ -25,6 +25,8 @@ export const REACTIONS = {
   ocean: ['Ahh, che bello! Blue like the lake, sì?', 'shy'],
   pink: ['Look, look! My hair is pink! Am I cute?', 'cuddle'],
   red: ['Hey! Who said you could touch my hair?! Hmph! Now I\'m FURIOUS!', 'angry'],
+  vampire: ['Mwa ha ha! I am Vampire Pip! Fear my tiny fangs! Hehe, did I scare you?', 'cackle'],
+  xmas: ['Ho ho ho! Merry Christmas! Santa Pip is here, and my reindeer are ready to fly!', 'jolly'],
 }
 
 export const GREETINGS = {
@@ -32,6 +34,19 @@ export const GREETINGS = {
   ocean: 'Ciao! I\'m Pip. Stay a little while, sì?',
   pink: 'Yay! You\'re here!',
   red: 'Oh great. It\'s YOU.',
+  vampire: 'Good evening. I am Vampire Pip. Hehe!',
+  xmas: 'Ho ho ho! Merry Christmas!',
 }
 
 export const CANNED = new Set([...Object.values(GREETINGS), ...FORTUNES, ...Object.values(EXCUSES), ...Object.values(REACTIONS).map(([text]) => text)])
+
+const GUISES = {
+  xmas: /\b(christmas|cristmas|chrismas|crismas|x-?mas|santa|reindeers?|sleigh|jingle bells?|ho ho ho|feliz navidad|buon natale)\b/i,
+  vampire: /\b(vampires?|dracula|ghosts?|spooky|scary|scare|creepy|halloween|horror|haunted|zombies?|fangs?|trick or treat|boo+|bhoot|pretham|yakshi)\b/i,
+}
+const UNDO = /\b(be|go|turn|change|come|back to) (back|normal)\b|\bnormal pip\b/i
+
+export const guiseFor = (text, current) => {
+  if (current && UNDO.test(text)) return null
+  return Object.keys(GUISES).find(name => GUISES[name].test(text))
+}

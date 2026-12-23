@@ -1,8 +1,8 @@
 import '@fontsource-variable/baloo-2'
 import './style.css'
 import atlas from './pip-atlas.webp'
-import { EXCUSES, FORTUNES, GREETINGS, REACTIONS } from '../shared/lines.js'
-import { BAZOOKA, PROPS, ROCKET } from './props.js'
+import { EXCUSES, FORTUNES, GREETINGS, guiseFor, REACTIONS } from '../shared/lines.js'
+import { BAZOOKA, PROPS, ROCKET, RUNAWAYS } from './props.js'
 import { bag } from './bag.js'
 import { createBrain } from './brain.js'
 import { createPuppet } from './puppet.js'
@@ -24,7 +24,8 @@ const form = $('#talk')
 const field = $('input', form)
 const mic = $('#mic')
 
-if (calm || navigator.connection?.saveData) $('#bg').pause()
+const frugal = calm || navigator.connection?.saveData
+if (frugal) $('#bg').pause()
 
 const sound = createSound(undefined, () => greet())
 const title = $('h1')
@@ -98,7 +99,8 @@ const rebuild = () => {
   })
 }
 
-const mood = () => document.documentElement.dataset.hair
+let guise = null
+const mood = () => guise ?? document.documentElement.dataset.hair
 const angry = () => mood() === 'red'
 const sweet = () => mood() === 'pink'
 const line = (normal, red, pink) => angry() ? red : sweet() ? pink : normal
@@ -156,18 +158,40 @@ const events = {
   threat: () => show('Climb it? Oh, I have a BETTER idea.', 1700),
   fire,
   gloat: () => show('HA! Climb THAT! It stays down until you change my hair!', 4200),
-  leave: () => show(line('Wait here. I found something!', 'Move it. I\'m going for a drive.', 'Wait here! I have a surprise!'), 1500),
+  leave: () => show({ vampire: 'My bats are calling me…', xmas: 'Wait here! My reindeer are ready!' }[guise] ?? line('Wait here. I found something!', 'Move it. I\'m going for a drive.', 'Wait here! I have a surprise!'), 1500),
   ride: kind => show({
     bike: line('Vroom vroom! Look, no brakes!', 'OUT OF MY WAY!', 'Look, look, I have a bike!'),
     car: line('Beep beep! I passed my test! Probably!', 'BEEP! MOVE IT, TITLE!', 'Teehee, I\'m driving!'),
     plane: line('This is your captain speaking. Wheee!', 'Prepare for impact, title!', 'Yaaay! I\'m flying!'),
+    sleigh: 'Ho ho ho! Santa Pip is coming to town!',
+    snowbike: 'Vroom, reindeer, vroom! Presents for everyone!',
+    snowcar: 'Beep beep! Merry Christmas! Mind the reindeer!',
+    snowplane: 'Flight Santa One is delivering presents. Wheee!',
+    bats: 'Mwa ha ha! Fly, my little bats, fly!',
   }[kind], 2600),
   wreck: () => {
-    const [x, y] = spot(420, 760)
+    const [x, y, size] = spot(420, 760)
     explode(x, y, 1)
+    if (guise) burst(x, y, guise === 'xmas' ? ['gift', 'flake', 'gift', 'star'] : ['bat', 'petal', 'bat'], 18)
+    if (guise === 'xmas') runaway(x, y, size)
     if (!fallen) scatter(false)
-    for (let i = 0; i < 3; i++) spark('tyre', x, y, 0.5, { dx: 90 + i * 110, dy: 170 - i * 60, ms: 1200, turn: 720, ease: 'cubic-bezier(.3,-.6,.7,1)' })
+    if (!guise) for (let i = 0; i < 3; i++) spark('tyre', x, y, 0.5, { dx: 90 + i * 110, dy: 170 - i * 60, ms: 1200, turn: 720, ease: 'cubic-bezier(.3,-.6,.7,1)' })
   },
+  trail: i => {
+    const [x, y] = spot(1150, 900)
+    if (guise === 'xmas') {
+      spark(i % 2 ? 'star' : 'flake', x, y, 0.35, { dx: 60, dy: 70 + Math.random() * 60, ms: 1300, grow: 0.5 })
+      if (i % 5 === 2) {
+        spark('gift', x, y, 0.55, { dx: 20, dy: 330, ms: 1700, turn: 25, ease: 'cubic-bezier(.4,0,.9,.7)' })
+        sound.bells()
+      }
+    } else if (guise === 'vampire') {
+      spark(i % 3 ? 'petal' : 'bat', x, y, 0.4, { dx: 90, dy: (Math.random() - 0.5) * 160, ms: 1200 })
+      if (i % 4 === 0) sound.flap()
+    }
+  },
+  boo: () => { if (!busy) show('BOO! Hehe, got you!', 2200); burst(...spot(660, 600), ['bat', 'petal'], 8) },
+  jolly: () => { if (!busy) show('Ho ho ho!', 2000); burst(...spot(660, 300), ['flake', 'star'], 10) },
   tear: () => { tear(500, 700, -1); tear(820, 655, 1) },
   puff: () => { puff(-1); puff(1) },
   zzz: () => spark('zzz', ...spot(900, 330), { dx: 70, dy: -150, ms: 2600, text: 'z' }),
@@ -244,6 +268,23 @@ const heart = (x, y, size, count = 5) => {
 const tear = (ix, iy, way) => spark('tear', ...spot(ix + (Math.random() - 0.5) * 60, iy), { dx: way * (14 + Math.random() * 46), dy: 150 + Math.random() * 60, ms: 900, turn: 45, ease: 'ease-in' })
 const puff = way => spark('puff', ...spot(660 + way * 250, 300), { dx: way * 85, dy: -60, ms: 850, grow: 1.9 })
 
+const burst = (x, y, kinds, count) => {
+  for (let i = 0; i < count; i++) {
+    const angle = (i / count) * Math.PI * 2 + Math.random() * 0.5
+    const reach = 130 + Math.random() * 230
+    spark(kinds[i % kinds.length], x, y, 0.4 + Math.random() * 0.35, { dx: Math.cos(angle) * reach, dy: Math.sin(angle) * reach - 50, ms: 1300 + Math.random() * 1100 })
+  }
+}
+const runaway = (x, y, size) => {
+  if (calm) return
+  const deer = document.createElement('div')
+  deer.className = 'runaways'
+  deer.innerHTML = RUNAWAYS
+  scene.append(deer)
+  const at = (px, py, turn) => ({ transform: `translate(${px}px, ${py}px) scale(${size}) rotate(${turn}deg)` })
+  deer.animate([at(x - 1100 * size, y - 300 * size, 0), at(-1500 * size, -900 * size, 16)], { duration: 2600, easing: 'ease-in' }).finished.then(() => deer.remove())
+}
+
 let hideAt = 0
 const show = (text, hold = 0) => {
   bubbleText.textContent = text
@@ -256,7 +297,10 @@ gear.innerHTML = PROPS
 const gun = $('#gun')
 gun.innerHTML = BAZOOKA
 const equip = ({ x, y, z, roll, gear: kind, kick }) => {
-  gear.dataset.kind = kind ?? ''
+  if (gear.dataset.kind !== (kind ?? '')) {
+    gear.dataset.kind = kind ?? ''
+    for (const art of gear.children) art.classList.toggle('now', art.classList[0] === kind)
+  }
   gun.classList.toggle('out', kind === 'bazooka')
   if (kind === 'bazooka') {
     const { x: bx, y: by, size, angle } = barrel()
@@ -287,7 +331,117 @@ const seat = ({ x, y, z }) => {
   if (performance.now() > hideAt) bubble.classList.remove('on')
 }
 
+const GUISE_LASTS = 110
+let doll = null, clock = 0, guiseEnds = 0, planned = 'xmas', due = 240, changing = null
+const backdrops = {}
+const pause = ms => new Promise(done => setTimeout(done, ms))
+
+const backdrop = name => {
+  if (backdrops[name]) return backdrops[name]
+  const video = backdrops[name] = document.createElement('video')
+  Object.assign(video, { className: 'backdrop', muted: true, loop: true, playsInline: true, preload: frugal ? 'none' : 'auto', poster: `/media/${name}.jpg`, src: `/media/${name}.mp4` })
+  video.setAttribute('aria-hidden', 'true')
+  $('#bg').after(video)
+  return video
+}
+const prepare = name => {
+  const video = backdrop(name)
+  const ready = frugal || video.readyState > 2 ? null : Promise.race([new Promise(done => video.addEventListener('canplay', done, { once: true })), pause(3000)])
+  return Promise.all([doll.load(name), ready])
+}
+
+const unveil = (from, to) => {
+  const [x, y] = spot(660, 700)
+  const [seed, full] = [`circle(0px at ${x}px ${y}px)`, `circle(${Math.hypot(layout.w, layout.h) * 1.1}px at ${x}px ${y}px)`]
+  const [old, next] = [from && backdrops[from], to && backdrop(to)]
+  if (old) old.style.zIndex = -2
+  const [mover, frames] = next ? [next, [seed, full]] : [old, [full, seed]]
+  if (next) Object.assign(next.style, { zIndex: -1, visibility: 'visible' })
+  if (!frugal) (next ?? $('#bg')).play().catch(() => {})
+  mover.animate({ clipPath: frames }, { duration: calm ? 1 : 950, easing: 'cubic-bezier(.6,0,.2,1)', fill: 'both' }).finished.then(motion => {
+    if (guise !== to) return
+    if (old) {
+      old.style.visibility = 'hidden'
+      old.pause()
+    }
+    if (to) $('#bg').pause()
+    motion.cancel()
+  }, () => {})
+}
+
+const lightning = () => {
+  if (calm) return
+  const bolt = document.createElement('div')
+  bolt.className = 'bolt'
+  scene.append(bolt)
+  bolt.animate({ opacity: [0, 0.75, 0.1, 0.5, 0], offset: [0, 0.08, 0.3, 0.42, 1] }, { duration: 1000 }).finished.then(() => bolt.remove())
+}
+
+const transform = next => {
+  const from = guise
+  guise = next
+  document.documentElement.dataset.guise = next ?? ''
+  doll.wear(next)
+  brain.feel(mood())
+  sound.feel(mood())
+  sound.ambience(next)
+  unveil(from, next)
+  guiseEnds = clock + GUISE_LASTS
+  if (next) due = Math.max(due, guiseEnds + 10)
+  const [x, y] = spot(660, 700)
+  if (fallen) rebuild()
+  else scatter(false, 0.7)
+  if (next === 'vampire') {
+    lightning()
+    spark('shade', x, y, 0.5, { dy: 0, ms: 900, grow: 2.4 })
+    burst(x, y, ['bat', 'bat', 'petal'], 26)
+    sound.say('cackle')
+  } else {
+    spark('glow', x, y, 0.5, { dy: 0, ms: 900, grow: 2.6 })
+    burst(x, y, next ? ['flake', 'star', 'gift', 'flake'] : ['star', 'heart', 'puff'], next ? 28 : 12)
+    if (next) sound.say('hoho')
+  }
+}
+
+const become = async next => {
+  await changing
+  if (!doll || guise === next) return
+  changing = (async () => {
+    try {
+      if (next) await prepare(next)
+      brain.play('morph')
+      sound.morph(next)
+      if (!busy) show({ vampire: 'Uh oh… I feel… strange…', xmas: 'Ooh! Do you hear bells?' }[next] ?? 'Whoa, I\'m me again!', 2600)
+      await pause(1150)
+      transform(next)
+      await pause(1250)
+    } catch (error) {
+      console.warn('Costume missing:', error.message)
+    }
+  })()
+  await changing
+  changing = null
+}
+const announce = name => { if (guise === name && !busy && !press) perform(...REACTIONS[name]) }
+
+const calendar = seconds => {
+  clock += seconds
+  if (guise && Math.random() < seconds * (guise === 'xmas' ? 2.2 : 0.7)) {
+    if (guise === 'xmas') spark('flake', Math.random() * layout.w, -20, 0.3 + Math.random() * 0.25, { dx: (Math.random() - 0.5) * 200, dy: layout.h * 1.1, ms: 6000 + Math.random() * 3000, ease: 'linear' })
+    else spark('bat', layout.w * Math.random(), layout.h * (0.1 + Math.random() * 0.4), 0.3 + Math.random() * 0.3, { dx: (Math.random() - 0.5) * layout.w, dy: -120 + Math.random() * 160, ms: 4200, ease: 'ease-in-out' })
+  }
+  if (busy || press || changing || brain.name) return
+  if (guise) return clock > guiseEnds && become(null)
+  if (clock > due - 40 && !backdrops[planned]) prepare(planned).catch(() => {})
+  if (clock < due) return
+  const next = planned
+  planned = next === 'xmas' ? 'vampire' : 'xmas'
+  become(next).then(() => announce(next))
+  due = clock + (next === 'xmas' ? 120 : 350)
+}
+
 const run = puppet => {
+  doll = puppet
   let last = performance.now()
   let visible = true
   let frame = 0
@@ -297,6 +451,7 @@ const run = puppet => {
   const tick = now => {
     frame = visible ? requestAnimationFrame(tick) : 0
     pose = brain.update((now - last) / 1000, sound.level())
+    calendar(Math.min((now - last) / 1000, 1))
     last = now
     pose.uniforms.root = [layout.home + pose.x * layout.scale, pose.y / pose.z, layout.scale * pose.z]
     pose.uniforms.ground = floor(pose.z)
@@ -320,6 +475,8 @@ createPuppet($('#stage'), atlas).then(puppet => {
   brain.play(location.hash === '#ride' ? 'ride' : 'wave')
   show(line('Hi! I\'m Pip. Tap anywhere to hear me!', 'Oh great. It\'s YOU. Tap if you dare to hear me.', 'Yay! You\'re here! Tap anywhere to hear me!'), 6000)
   sound.unlock()
+  const wish = location.hash.slice(1)
+  if (wish in GREETINGS && guiseFor(wish)) become(wish).then(() => announce(wish))
 }).catch(error => {
   console.error(error)
   scene.classList.add('flat')
@@ -464,27 +621,35 @@ const ask = async text => {
   busy = true
   sound.quiet()
   brain.talk(false)
-  brain.play('think')
-  sound.say('hmm')
-  show('Hmm…')
+  const wish = guiseFor(text, guise)
+  const shift = wish !== undefined && wish !== guise ? become(wish) : null
+  if (!shift) {
+    brain.play('think')
+    sound.say('hmm')
+    if (wish) guiseEnds = clock + GUISE_LASTS
+  }
+  show(shift ? 'Ooh…!' : 'Hmm…')
   memory.push({ role: 'user', content: text })
   let reply
   try {
     const res = await fetch('/api/chat', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ messages: memory.slice(-12), mood: mood() }),
+      body: JSON.stringify({ messages: memory.slice(-12), mood: wish === undefined ? mood() : wish ?? document.documentElement.dataset.hair }),
       signal: AbortSignal.timeout(58_000),
     })
     if (!res.ok) throw new Error(res.status === 429 ? 'limit' : (await res.json().catch(() => ({}))).error)
     reply = await res.json()
   } catch ({ message }) {
+    await shift
     if (mine === turn) {
       memory.pop()
+      if (shift && wish && message !== 'limit') return perform(...REACTIONS[wish])
       perform(EXCUSES[message] ?? EXCUSES[navigator.onLine ? 'resting' : 'offline'], 'sad')
     }
     return
   }
+  await shift
   if (mine !== turn) return
   memory.push({ role: 'assistant', content: reply.say })
   perform(reply.say, reply.act)
@@ -570,7 +735,9 @@ const wear = color => {
 }
 const saved = store.get('pip:hair', 'grape')
 wear(brain.moods.includes(saved) ? saved : 'grape')
-$('.hair').addEventListener('change', ({ target }) => {
+$('.hair').addEventListener('change', async ({ target }) => {
+  await changing
+  if (guise) transform(null)
   wear(target.value)
   rebuild()
   show('…')

@@ -8,6 +8,11 @@ const RIDES = {
   bike: { notes: [62, 93], chop: 23, cutoff: 900, hiss: 0.02 },
   car: { notes: [78, 117, 157], chop: 46, cutoff: 620, hiss: 0.015 },
   plane: { notes: [104, 157], chop: 34, cutoff: 1300, hiss: 0.05 },
+  sleigh: { notes: [], chop: 3, cutoff: 1500, hiss: 0.05, bells: 0.5 },
+  snowbike: { notes: [62, 93], chop: 23, cutoff: 700, hiss: 0.03, bells: 0.4 },
+  snowcar: { notes: [78, 117], chop: 46, cutoff: 500, hiss: 0.03, bells: 0.4 },
+  snowplane: { notes: [104, 157], chop: 34, cutoff: 900, hiss: 0.05, bells: 0.4 },
+  bats: { notes: [46], chop: 15, cutoff: 750, hiss: 0.14 },
 }
 
 const LINES = {
@@ -27,10 +32,24 @@ const LINES = {
   oof: [[560, 260, 'o', 'u', 0.24]],
   fall: [[1150, 480, 'i', 'a', 0.62, 9]],
   whee: [[640, 1250, 'u', 'i', 0.42]],
+  cackle: [[430, 400, 'u', 'a', 0.24], [640, 540, 'a', 'a', 0.13], [700, 580, 'a', 'a', 0.13], [770, 630, 'a', 'a', 0.13], [860, 700, 'a', 'e', 0.13], [1020, 900, 'i', 'e', 0.08], [1080, 940, 'i', 'e', 0.08], [1130, 900, 'i', 'e', 0.14]],
+  ghost: [[380, 720, 'u', 'u', 0.55, 6], [720, 420, 'u', 'o', 0.75, 6]],
+  hoho: [[470, 400, 'o', 'o', 0.2], [500, 420, 'o', 'o', 0.2], [540, 400, 'o', 'u', 0.34]],
   mew: [[700, 960, 'i', 'a', 0.16], [960, 620, 'a', 'u', 0.22]],
 }
 
 const TUNE = [0, 4, 7, 9, 7, 4, 2, 7, 9, 12, 9, 7]
+
+const beats = text => text.split(' ').map(note => {
+  const [pitch, length = 1] = note.split(':')
+  return [pitch === '-' ? null : +pitch, +length]
+})
+const CAROLS = [
+  beats('76 76 76:2 76 76 76:2 76 79 72:1.5 74:.5 76:4 77 77 77:1.5 77:.5 77 76 76 76:.5 76:.5 76 74 74 76 74:2 79:2 76 76 76:2 76 76 76:2 76 79 72:1.5 74:.5 76:4 77 77 77:1.5 77:.5 77 76 76 76:.5 76:.5 79 79 77 74 72:4'),
+  beats('79:1.5 77:.5 76 74 72 74 76 72 74:.5 76:.5 77:.5 74:.5 76:1.5 74:.5 72 71 72:2 79:1.5 77:.5 76 74 72 74 76 72 74:.5 76:.5 77:.5 74:.5 76:1.5 74:.5 72 71 72:2 74:1.5 76:.5 77 74 76:1.5 77:.5 79 74 76:.5 78:.5 79 81:.5 83:.5 84 83 81 79:2 79:1.5 77:.5 76 74 72 74 76 72 81:.5 81:.5 81:.5 81:.5 79:1.5 77:.5 76 74 72:2'),
+]
+const CRYPT = [[62, 69, 74, 77], [58, 65, 74, 77], [55, 67, 70, 74], [57, 64, 73, 76]]
+const hz = note => 440 * 2 ** ((note - 69) / 12)
 
 const CAST = {
   grape: ['ana', 'emma', 'ava', 'aria', 'jenny', 'samantha'],
@@ -47,6 +66,8 @@ const MOODS = {
   red: { key: 1, rate: 1.24, pitch: 1.5, pace: 1.16 },
   ocean: { key: 0.9, rate: 1.12, pitch: 1.2, pace: 0.92 },
   pink: { key: 1.2, rate: 1.28, pitch: 1.75, pace: 1 },
+  vampire: { key: 0.94, rate: 1.2, pitch: 1.3, pace: 0.94 },
+  xmas: { key: 1.06, rate: 1.24, pitch: 1.6, pace: 1.04 },
 }
 const EVEN = { key: 1, rate: 1.22, pitch: 1.45, pace: 1.04 }
 
@@ -56,6 +77,7 @@ export const createSound = (Context = window.AudioContext, onWake = () => {}) =>
   let mood = 'grape', tone = EVEN
   let waking = null, awake = false
   let source = null, finish = null, faking = false, turn = 0
+  let echo, stage = null, bed = null, ducked = false
 
   const unlock = () => {
     if (!ctx) {
@@ -69,6 +91,17 @@ export const createSound = (Context = window.AudioContext, onWake = () => {}) =>
       meter.fftSize = 512
       samples = new Float32Array(meter.fftSize)
       voice.connect(meter).connect(master)
+      const delay = ctx.createDelay(1)
+      const damp = ctx.createBiquadFilter()
+      const repeat = ctx.createGain()
+      echo = ctx.createGain()
+      delay.delayTime.value = 0.19
+      damp.type = 'lowpass'
+      damp.frequency.value = 2200
+      repeat.gain.value = 0.42
+      echo.gain.value = 0
+      voice.connect(delay).connect(damp).connect(echo).connect(master)
+      damp.connect(repeat).connect(delay)
       noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate)
       const data = noise.getChannelData(0)
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
@@ -79,6 +112,8 @@ export const createSound = (Context = window.AudioContext, onWake = () => {}) =>
   const woke = () => {
     if (awake || !ready()) return
     awake = true
+    feel(mood)
+    ambience(stage)
     onWake()
   }
   const ready = () => ctx?.state === 'running'
@@ -95,6 +130,7 @@ export const createSound = (Context = window.AudioContext, onWake = () => {}) =>
   const hiss = (at, length, peak, type, frequency, out = master) => {
     const src = ctx.createBufferSource()
     src.buffer = noise
+    src.loop = true
     const filter = ctx.createBiquadFilter()
     filter.type = type
     filter.frequency.value = frequency
@@ -153,6 +189,135 @@ export const createSound = (Context = window.AudioContext, onWake = () => {}) =>
       syllable(at, part, volume, key)
       at += part[4] * 0.92
     }
+  }
+
+  const pluck = (at, note, length, peak, out, type = 'sine') => {
+    const gain = ctx.createGain()
+    gain.gain.setValueAtTime(0.0001, at)
+    gain.gain.exponentialRampToValueAtTime(peak, at + 0.006)
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + length)
+    gain.connect(out)
+    for (const [ratio, share] of [[1, 1], [4, 0.22]]) {
+      const osc = ctx.createOscillator()
+      const part = ctx.createGain()
+      osc.type = type
+      osc.frequency.value = hz(note) * ratio
+      part.gain.value = share
+      osc.connect(part).connect(gain)
+      osc.start(at)
+      osc.stop(at + length + 0.02)
+    }
+  }
+
+  const shake = (at, peak, out = master) => {
+    hiss(at, 0.09, peak * 0.5, 'highpass', 7500, out)
+    for (const note of [105, 109.3, 112.6]) pluck(at + Math.random() * 0.012, note, 0.2, peak * 0.4, out)
+  }
+
+  const organ = (at, note, length, peak, out) => {
+    const gain = env(at, length, peak, 0.03)
+    const pipe = ctx.createBiquadFilter()
+    pipe.type = 'lowpass'
+    pipe.frequency.value = 2600
+    pipe.connect(gain).connect(out)
+    for (const [ratio, share, type] of [[0.5, 0.5, 'sawtooth'], [1, 0.6, 'sawtooth'], [2, 0.35, 'square'], [1.004, 0.5, 'triangle']]) {
+      const osc = ctx.createOscillator()
+      const part = ctx.createGain()
+      osc.type = type
+      osc.frequency.value = hz(note) * ratio
+      part.gain.value = share
+      osc.connect(part).connect(pipe)
+      osc.start(at)
+      osc.stop(at + length + 0.03)
+    }
+  }
+
+  const wail = (at, length, from, peak, out) => {
+    const osc = ctx.createOscillator()
+    const wobble = ctx.createOscillator()
+    const depth = ctx.createGain()
+    wobble.frequency.value = 5.2
+    depth.gain.value = 13
+    wobble.connect(depth).connect(osc.frequency)
+    osc.frequency.setValueAtTime(from, at)
+    osc.frequency.exponentialRampToValueAtTime(from * 1.8, at + length * 0.4)
+    osc.frequency.exponentialRampToValueAtTime(from * 0.9, at + length)
+    osc.connect(env(at, length, peak, length * 0.35)).connect(out)
+    for (const part of [osc, wobble]) {
+      part.start(at)
+      part.stop(at + length + 0.05)
+    }
+  }
+
+  const SCORES = {
+    xmas(at, round, out) {
+      const beat = 0.34
+      let when = at
+      for (const [note, length] of CAROLS[round % CAROLS.length]) {
+        pluck(when, note + 12, 1.1, 0.075, out)
+        when += length * beat
+      }
+      const total = Math.round((when - at) / beat)
+      for (let i = 0; i < total; i++) {
+        shake(at + i * beat, i % 2 ? 0.022 : 0.036, out)
+        if (i % 4 === 0) pluck(at + i * beat, i % 16 === 12 ? 55 : 48, 0.9, 0.09, out, 'triangle')
+        if (i % 4 === 2) pluck(at + i * beat, 55, 0.6, 0.05, out, 'triangle')
+      }
+      return when - at + beat * 2
+    },
+    vampire(at, round, out) {
+      const beat = 0.42
+      CRYPT.forEach((chord, bar) => {
+        organ(at + bar * beat * 6, chord[0] - 12, beat * 6, 0.02, out)
+        for (const [i, step] of [0, 1, 2, 3, 2, 1].entries()) pluck(at + (bar * 6 + i) * beat, chord[step] + 12, 1.7, 0.05, out)
+      })
+      wail(at + beat * 5, 3.4, 330 + Math.random() * 120, 0.035, out)
+      wail(at + beat * 16, 3, 260 + Math.random() * 90, 0.03, out)
+      const filter = hiss(at, beat * 24, 0.05, 'bandpass', 380, out)
+      filter.Q.value = 5
+      for (let i = 0; i < 6; i++) filter.frequency.linearRampToValueAtTime(260 + Math.random() * 520, at + (i + 1) * beat * 4)
+      return beat * 24
+    },
+  }
+
+  const ambience = name => {
+    stage = name
+    if (bed) {
+      const { out, timer } = bed
+      clearTimeout(timer)
+      out.gain.setTargetAtTime(0, ctx.currentTime, 0.25)
+      setTimeout(() => out.disconnect(), 1500)
+      bed = null
+    }
+    if (!name || !ready()) return
+    const mine = bed = { out: ctx.createGain(), timer: 0 }
+    mine.out.connect(master)
+    ducked = false
+    let next = ctx.currentTime + (name === 'vampire' ? 4 : 1.6)
+    let round = 0
+    const compose = () => {
+      next = Math.max(next, ctx.currentTime + 0.05)
+      if (!document.hidden && next - ctx.currentTime < 1.5) next += SCORES[name](next, round++, mine.out)
+      mine.timer = setTimeout(compose, 700)
+    }
+    compose()
+  }
+
+  const morph = name => {
+    if (!ready()) return
+    const at = ctx.currentTime
+    if (name === 'vampire') {
+      hiss(at, 2.8, 0.3, 'lowpass', 190)
+      hiss(at + 1.05, 0.35, 0.34, 'highpass', 900)
+      hiss(at + 1.1, 2.6, 0.42, 'lowpass', 260)
+      const toccata = [[81, 0, 0.13], [79, 0.13, 0.13], [81, 0.26, 0.95], [79, 1.4, 0.12], [77, 1.52, 0.12], [76, 1.64, 0.12], [74, 1.76, 0.12], [73, 1.88, 0.4], [74, 2.32, 1.1]]
+      for (const [note, delay, length] of toccata) organ(at + 1.2 + delay, note, length, 0.07, master)
+      wail(at, 1.6, 300, 0.07, master)
+    } else if (name === 'xmas') {
+      for (let i = 0; i < 22; i++) pluck(at + i * 0.05, 72 + [0, 2, 4, 7, 9][i % 5] + 12 * Math.floor(i / 5), 0.7, 0.06, master)
+      for (let i = 0; i < 9; i++) shake(at + 0.9 + i * 0.13, 0.12)
+      for (const note of [72, 76, 79, 84]) pluck(at + 1.15, note, 2.4, 0.09, master, 'triangle')
+    } else for (let i = 0; i < 9; i++) pluck(at + i * 0.07, 96 - i * 3, 0.6, 0.06, master)
   }
 
   const blip = (from, to, length, peak, type = 'sine') => {
@@ -329,6 +494,11 @@ export const createSound = (Context = window.AudioContext, onWake = () => {}) =>
   }
 
   const level = () => {
+    const talking = !!(source || faking || chatter)
+    if (bed && talking !== ducked) {
+      ducked = talking
+      bed.out.gain.setTargetAtTime(talking ? 0.28 : 1, ctx.currentTime, 0.2)
+    }
     if (faking) {
       const t = performance.now() / 1000
       return Math.abs(Math.sin(t * 11)) * (0.45 + 0.4 * Math.abs(Math.sin(t * 3.7)))
@@ -347,7 +517,7 @@ export const createSound = (Context = window.AudioContext, onWake = () => {}) =>
       motor = null
     }
     if (!kind || !ready()) return
-    const { notes, chop, cutoff, hiss: breath } = RIDES[kind]
+    const { notes, chop, cutoff, hiss: breath, bells } = RIDES[kind]
     const at = ctx.currentTime
     const out = ctx.createGain()
     const pulse = ctx.createGain()
@@ -381,11 +551,20 @@ export const createSound = (Context = window.AudioContext, onWake = () => {}) =>
     wind.connect(air).connect(filter)
     wind.start(at)
     motor = { out, parts: [...parts, chopper, wind] }
+    if (bells) for (let i = 0; i < 32; i++) shake(at + 0.1 + i * 0.19, i % 2 ? bells * 0.6 : bells, out)
     if (kind === 'car') for (const delay of [500, 760]) setTimeout(() => motor && [415, 523].forEach(note => blip(note, note, 0.18, 0.07, 'square')), delay)
   }
 
+  const feel = next => {
+    mood = next
+    tone = MOODS[next] ?? EVEN
+    echo?.gain.setTargetAtTime(next === 'vampire' ? 0.34 : 0, ctx.currentTime, 0.1)
+  }
+
   return {
-    ready,
+    ready, ambience, morph, feel,
+    bells: () => { if (ready()) for (let i = 0; i < 6; i++) shake(ctx.currentTime + i * 0.17, 0.09) },
+    flap: () => { if (ready()) for (let i = 0; i < 5; i++) hiss(ctx.currentTime + i * 0.07, 0.05, 0.05, 'bandpass', 700) },
     engine,
     whoosh: () => { if (!ready()) return; hiss(ctx.currentTime, 0.6, 0.22, 'bandpass', 1400); blip(900, 240, 0.5, 0.08, 'sawtooth') },
     boom(size = 1) {
@@ -401,7 +580,6 @@ export const createSound = (Context = window.AudioContext, onWake = () => {}) =>
     land: hit => { if (!ready()) return; blip(170, 70, 0.11, 0.13 * hit); hiss(ctx.currentTime, 0.09, 0.05 * hit, 'lowpass', 900) },
     step: odd => { if (!ready()) return; hiss(ctx.currentTime, 0.05, 0.045, 'bandpass', odd ? 1300 : 1050) },
     note: i => blip(523 * 2 ** (TUNE[i % TUNE.length] / 12), 525 * 2 ** (TUNE[i % TUNE.length] / 12), 0.2, 0.06, 'triangle'),
-    feel(next) { mood = next; tone = MOODS[next] ?? EVEN },
     mute(value) {
       muted = value
       if (value) window.speechSynthesis?.cancel()

@@ -24,6 +24,8 @@
   [data-hair='red'] { --hue: 25; }
   [data-hair='ocean'] { --hue: 255; }
   [data-hair='pink'] { --hue: 350; }
+  [data-guise='vampire'] { --hue: 18; }
+  [data-guise='xmas'] { --hue: 155; }
 
   body {
     font-family: 'Baloo 2 Variable', 'Baloo Chettan 2', system-ui, sans-serif;
@@ -41,7 +43,8 @@
 }
 
 @layer scene {
-  #bg { position: fixed; inset: 0; width: 100%; height: 100lvh; object-fit: cover; z-index: -1; }
+  #bg, .backdrop { position: fixed; inset: 0; width: 100%; height: 100lvh; object-fit: cover; z-index: -3; }
+  .backdrop { visibility: hidden; }
 
   header {
     position: absolute; inset: 0 0 auto; z-index: 6;
@@ -71,13 +74,26 @@
   .word { display: inline-block; white-space: nowrap; }
   #gear, #gun, .rocket { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
   #gear svg { position: absolute; width: 1254px; max-width: none; height: 1254px; overflow: visible; display: none; }
-  #gear[data-kind='bike'] .bike, #gear[data-kind='car'] .car, #gear[data-kind='plane'] .plane { display: block; }
+  #gear .now { display: block; }
   #gun svg { position: absolute; left: -520px; top: -220px; width: 1040px; max-width: none; height: 440px; overflow: visible; scale: 0; transition: scale 0.32s cubic-bezier(.3, 1.6, .5, 1); }
   #gun.out svg { scale: 1; }
   .rocket { z-index: 3; }
   .rocket svg { position: absolute; left: -44px; top: -33px; width: 110px; height: 66px; }
   .spin { animation: spin 0.35s linear infinite; }
   .prop { animation: prop 0.12s linear infinite; }
+  .deer, .bat-body { animation: bob 0.5s ease-in-out infinite alternate; }
+  .fore { animation: gallop 0.25s ease-in-out infinite alternate; }
+  .hind { animation: gallop 0.25s ease-in-out infinite alternate-reverse; }
+  .far { animation-delay: -0.12s; }
+  .late { animation-delay: -0.3s; }
+  .wing { animation: flap 0.13s ease-in-out infinite alternate; transform-origin: 0 0; }
+  .lamp { animation: lamp 0.9s steps(1) infinite; }
+  .runaways { position: absolute; left: 0; top: 0; z-index: 3; pointer-events: none; }
+  .runaways svg { width: 1100px; max-width: none; height: 800px; overflow: visible; }
+  @keyframes bob { from { transform: translateY(-20px) rotate(-3deg); } to { transform: translateY(20px) rotate(3deg); } }
+  @keyframes gallop { from { transform: rotate(48deg); } to { transform: rotate(-42deg); } }
+  @keyframes flap { from { transform: rotate(0) scaleX(1); } to { transform: scaleX(0.4) scaleY(-0.7); } }
+  @keyframes lamp { 50% { opacity: 0.35; } }
   @keyframes spin { to { transform: rotate(-360deg); } }
   @keyframes prop { 50% { transform: scaleY(0.12); } }
 
@@ -103,6 +119,17 @@
   #sparks .flash { width: 220px; height: 220px; left: -110px; top: -110px; }
   .tyre { border: 7px solid #2a1836; border-radius: 50%; background: #f6e7c4; }
   #sparks .tyre { width: 34px; height: 34px; }
+  .bat { background: oklch(0.2 0.05 330); filter: drop-shadow(0 0 2px oklch(0.6 0.23 20)); clip-path: polygon(50% 38%, 54% 20%, 58% 36%, 74% 10%, 100% 22%, 90% 40%, 88% 66%, 74% 54%, 63% 76%, 50% 92%, 37% 76%, 26% 54%, 12% 66%, 10% 40%, 0 22%, 26% 10%, 42% 36%, 46% 20%); animation: beat 0.14s ease-in-out infinite alternate; }
+  #sparks .bat { width: 66px; height: 40px; left: -33px; top: -20px; }
+  @keyframes beat { to { scale: 0.5 1.1; } }
+  .petal { background: oklch(0.55 0.22 27); border-radius: 0 80% 0 80%; }
+  .flake { background: white; clip-path: polygon(50% 0, 56% 40%, 93% 25%, 62% 50%, 93% 75%, 56% 60%, 50% 100%, 44% 60%, 7% 75%, 38% 50%, 7% 25%, 44% 40%); }
+  .gift { background: linear-gradient(90deg, transparent 40%, oklch(0.88 0.15 90) 40% 60%, transparent 60%), linear-gradient(transparent 40%, oklch(0.88 0.15 90) 40% 60%, transparent 60%), oklch(0.55 0.2 27); border-radius: 3px; }
+  .gift:nth-child(odd) { background-color: oklch(0.52 0.12 155); }
+  .glow { background: radial-gradient(closest-side, oklch(0.95 0.1 90 / 0.9), transparent); }
+  .shade { background: radial-gradient(closest-side, oklch(0.18 0.06 330 / 0.95) 30%, oklch(0.4 0.2 20 / 0.6) 65%, transparent); }
+  #sparks .glow, #sparks .shade { width: 260px; height: 260px; left: -130px; top: -130px; }
+  .bolt { position: absolute; inset: 0; z-index: 2; pointer-events: none; background: oklch(0.96 0.03 280); opacity: 0; }
   #sparks .zzz { width: auto; height: auto; font-size: 3.4rem; font-weight: 800; line-height: 1; color: var(--white); }
 
   #bubble {
