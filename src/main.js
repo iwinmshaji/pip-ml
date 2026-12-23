@@ -24,7 +24,6 @@ const form = $('#talk')
 const field = $('input', form)
 const mic = $('#mic')
 
-$('#year').textContent = new Date().getFullYear()
 if (calm || navigator.connection?.saveData) $('#bg').pause()
 
 const sound = createSound(undefined, () => greet())
@@ -577,28 +576,4 @@ $('.hair').addEventListener('change', ({ target }) => {
   show('…')
   brain.play('shake')
   perform(...REACTIONS[target.value])
-})
-
-const note = $('form.note')
-const status = $('[role=status]', note)
-note.addEventListener('submit', async event => {
-  event.preventDefault()
-  const send = $('button', note)
-  send.disabled = true
-  status.textContent = 'Sending…'
-  try {
-    const res = await fetch('/', {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams(new FormData(note)).toString(),
-    })
-    if (!res.ok) throw new Error(res.status)
-    note.reset()
-    status.textContent = 'Pip got your note.'
-    sound.say('yay')
-  } catch {
-    status.textContent = 'That didn\'t send. Check your connection and try again.'
-  } finally {
-    send.disabled = false
-  }
 })
